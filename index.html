@@ -1,0 +1,3087 @@
+```html
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>НПЗ Симулятор — Шаг 3: Переработка и ПВО</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+    
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #090d16;
+      color: #f1f5f9;
+      user-select: none;
+      -webkit-user-select: none;
+      overflow: hidden;
+      touch-action: none;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    .tech-font {
+      font-family: 'Chakra Petch', monospace;
+    }
+
+    canvas {
+      display: block;
+      touch-action: none;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    .scroll-strip {
+      display: flex;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      flex-wrap: nowrap;
+      scrollbar-width: thin;
+      scrollbar-color: #334155 #0f172a;
+    }
+    .scroll-strip::-webkit-scrollbar {
+      height: 4px;
+    }
+    .scroll-strip::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    .scroll-strip::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 3px;
+    }
+
+    .tool-active {
+      border-color: #f59e0b !important;
+      background-color: rgba(245, 158, 11, 0.2) !important;
+      box-shadow: 0 0 10px rgba(245, 158, 11, 0.35);
+    }
+
+    @keyframes alertPulse {
+      0%, 100% { box-shadow: inset 0 0 0 0 rgba(239, 68, 68, 0); }
+      50% { box-shadow: inset 0 0 28px 4px rgba(239, 68, 68, 0.65); }
+    }
+    .air-raid-border {
+      animation: alertPulse 1.1s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="w-screen h-screen flex flex-col overflow-hidden bg-slate-950">
+
+  <!-- COMPACT TOP TELEMETRY HUD -->
+  <header class="bg-slate-900 border-b border-slate-800 px-2 py-1.5 flex items-center justify-between gap-1.5 z-20 tech-font shrink-0 w-full overflow-hidden">
+    <!-- Left Metrics Strip -->
+    <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap shrink min-w-0">
+      <!-- Balance -->
+      <div class="bg-slate-950 border border-emerald-500/40 px-2 py-1 rounded flex items-center gap-1 text-emerald-400 font-bold text-xs shrink-0">
+        <i class="fa-solid fa-dollar-sign text-[10px]"></i>
+        <span id="hudMoney">15,000</span>
+      </div>
+
+      <!-- Crude Flow Rate -->
+      <div class="bg-slate-950 border border-sky-500/30 px-2 py-1 rounded flex items-center gap-1 text-sky-400 text-xs shrink-0" title="Текущий дебит входной нефти">
+        <i class="fa-solid fa-gauge-high text-[10px]"></i>
+        <span id="hudCrudeFlow">0.0</span><span class="text-slate-400 text-[10px] ml-0.5">т/ч</span>
+      </div>
+
+      <!-- Hydrogen Balance -->
+      <div class="bg-slate-950 border border-cyan-500/30 px-2 py-1 rounded flex items-center gap-1 text-cyan-300 text-xs shrink-0" title="Баланс водорода ВСГ (выработка / расход)">
+        <span class="text-[10px] text-cyan-500 font-bold">H₂</span>
+        <span id="hudH2">0/0</span>
+      </div>
+
+      <!-- Air Raid Status & Timer -->
+      <div id="hudRaidBox" class="bg-slate-950 border border-slate-700 px-2 py-1 rounded flex items-center gap-1.5 text-slate-300 text-xs shrink-0">
+        <i id="hudRaidIcon" class="fa-solid fa-shield-halved text-emerald-400 text-[11px]"></i>
+        <span id="hudRaidText" class="font-semibold">Налет: 120с</span>
+        <button id="btnTriggerRaid" class="ml-0.5 bg-rose-900/80 hover:bg-rose-700 border border-rose-500/50 text-rose-100 px-1.5 py-0.5 rounded text-[10px] font-bold active:scale-95" title="Запустить волну БПЛА сейчас">
+          Тест
+        </button>
+      </div>
+
+      <!-- Eco / Fuel Gas -->
+      <div id="hudEcoBox" class="hidden md:flex bg-slate-950 border border-slate-700 px-2 py-1 rounded items-center gap-1 text-slate-300 text-xs shrink-0">
+        <i class="fa-solid fa-leaf text-emerald-400 text-[10px]"></i>
+        <span id="hudEcoText">Норма</span>
+      </div>
+    </div>
+
+    <!-- Right Controls Strip -->
+    <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+      <!-- Fire Brigade Global Quick Action (visible when fires exist) -->
+      <button id="btnGlobalFire" class="hidden bg-rose-600 hover:bg-rose-500 text-white px-2 py-1 rounded text-[11px] font-bold items-center gap-1 animate-pulse shrink-0">
+        <i class="fa-solid fa-fire-extinguisher"></i>
+        <span id="btnGlobalFireText">Тушить ($300)</span>
+      </button>
+
+      <!-- Mnemonic & Prices -->
+      <button id="btnOpenMnemonic" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 px-2 py-1 rounded text-xs flex items-center gap-1 shrink-0" title="Мнемосхема и цены">
+        <i class="fa-solid fa-diagram-project text-[11px]"></i>
+        <span class="hidden sm:inline">Схема</span>
+      </button>
+
+      <!-- Train Timer -->
+      <div class="bg-slate-950 border border-slate-800 px-1.5 py-1 rounded flex items-center gap-1.5 text-xs shrink-0" title="Прибытие Ж/Д состава">
+        <i class="fa-solid fa-train text-amber-500 text-[11px]"></i>
+        <span id="hudTrainStatus" class="text-[11px] font-semibold text-slate-200">25с</span>
+        <div class="w-8 sm:w-12 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div id="hudTrainBar" class="bg-amber-500 h-full w-0 transition-all duration-200"></div>
+        </div>
+      </div>
+
+      <!-- Speed Controls -->
+      <div class="flex bg-slate-950 border border-slate-800 rounded p-0.5 text-[11px] shrink-0">
+        <button data-speed="0" class="speed-btn px-1.5 py-0.5 rounded text-slate-400 hover:text-white"><i class="fa-solid fa-pause"></i></button>
+        <button data-speed="1" class="speed-btn px-1.5 py-0.5 rounded bg-amber-600 text-white font-bold">1x</button>
+        <button data-speed="2" class="speed-btn px-1.5 py-0.5 rounded text-slate-400 hover:text-white">2x</button>
+      </div>
+
+      <!-- Sound Toggle -->
+      <button id="btnToggleSound" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 px-2 py-1 rounded text-xs shrink-0" title="Звук сирены и ПВО">
+        <i id="soundIcon" class="fa-solid fa-volume-high text-[11px]"></i>
+      </button>
+
+      <!-- Reset -->
+      <button id="btnResetGame" class="bg-slate-800 hover:bg-rose-900/80 border border-slate-700 text-slate-300 px-2 py-1 rounded text-xs shrink-0" title="Сброс игры">
+        <i class="fa-solid fa-rotate-right text-[11px]"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="flex-1 flex flex-col md:flex-row relative overflow-hidden w-full">
+    
+    <!-- INTERACTIVE FACTORY CANVAS -->
+    <div id="canvasWrapper" class="flex-1 relative bg-slate-950 overflow-hidden cursor-crosshair w-full h-full">
+      <canvas id="plantCanvas"></canvas>
+
+      <!-- AIR RAID SCREEN BORDER OVERLAY -->
+      <div id="raidOverlayBorder" class="pointer-events-none absolute inset-0 hidden air-raid-border z-10"></div>
+
+      <!-- COMPACT DISPATCHER BRIEFING -->
+      <div id="tutorialBanner" class="absolute top-2 left-2 right-12 md:right-auto md:max-w-sm bg-slate-900/90 backdrop-blur-md border border-amber-500/40 rounded-lg p-2 shadow-xl z-10 text-[11px] leading-snug">
+        <div class="flex items-center justify-between mb-1">
+          <span class="font-bold text-amber-400 tech-font flex items-center gap-1">
+            <i class="fa-solid fa-shield-halved"></i> СВОДКА ДИСПЕТЧЕРА
+          </span>
+          <button id="btnCloseTutorial" class="text-slate-400 hover:text-white px-1"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <p class="text-slate-300">
+          • <b>Цепочка:</b> Задвижка → РВС → АТ → Факел + РВС → Ж/Д Эстакада. Далее: Риформинг (H₂), ГО ДТ, Клаус (сера), ВБ, УЗК, ГК.<br>
+          • <b>ПВО:</b> Тапайте по дронам пальцем, ставьте <b>Сетки ОКЗ</b> на колонны, <b>РЭБ</b> и <b>ЗРПК «Панцирь»</b>.
+        </p>
+      </div>
+
+      <!-- CAMERA CONTROLS -->
+      <div class="absolute top-2 right-2 md:top-auto md:bottom-3 md:left-3 md:right-auto flex flex-col gap-1 z-10">
+        <button id="btnToggleLabels" class="w-8 h-8 bg-slate-900/90 hover:bg-slate-800 border border-amber-500/50 rounded text-amber-400 flex items-center justify-center shadow" title="Подписи потоков">
+          <i class="fa-solid fa-tags text-xs"></i>
+        </button>
+        <button id="btnZoomIn" class="w-8 h-8 bg-slate-900/90 hover:bg-slate-800 border border-slate-700 rounded text-slate-200 flex items-center justify-center shadow">
+          <i class="fa-solid fa-plus text-xs"></i>
+        </button>
+        <button id="btnZoomOut" class="w-8 h-8 bg-slate-900/90 hover:bg-slate-800 border border-slate-700 rounded text-slate-200 flex items-center justify-center shadow">
+          <i class="fa-solid fa-minus text-xs"></i>
+        </button>
+        <button id="btnCenterCam" class="w-8 h-8 bg-slate-900/90 hover:bg-slate-800 border border-slate-700 rounded text-slate-200 flex items-center justify-center shadow" title="Центрировать">
+          <i class="fa-solid fa-compress text-xs"></i>
+        </button>
+      </div>
+
+      <!-- COMPACT MINIMAP (DESKTOP / TABLET) -->
+      <div class="hidden sm:block absolute bottom-3 right-3 bg-slate-900/90 border border-slate-700 rounded-lg p-1 shadow-xl z-10">
+        <canvas id="minimapCanvas" width="132" height="88" class="rounded cursor-pointer"></canvas>
+      </div>
+    </div>
+
+    <!-- RESPONSIVE INSPECTOR: BOTTOM SHEET ON MOBILE (<768px), RIGHT DRAWER ON DESKTOP -->
+    <aside id="inspectorPanel" class="fixed md:static bottom-0 left-0 right-0 md:w-80 w-full max-h-[38vh] md:max-h-none md:h-full bg-slate-900/95 backdrop-blur-md border-t md:border-t-0 md:border-l border-slate-700 flex flex-col z-30 transition-transform duration-200 translate-y-full md:translate-y-0 md:translate-x-full md:hidden shadow-2xl overflow-hidden">
+      <div class="px-3 py-2 border-b border-slate-800 flex items-center justify-between bg-slate-950/80 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="inspIcon" class="text-amber-400 shrink-0"><i class="fa-solid fa-sliders"></i></span>
+          <h3 id="inspTitle" class="font-bold text-xs sm:text-sm tech-font text-slate-100 truncate">Объект</h3>
+        </div>
+        <button id="btnCloseInspector" class="text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800 text-xs shrink-0">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="inspBody" class="p-3 overflow-y-auto flex-1 space-y-2.5 text-xs">
+        <!-- Populated dynamically -->
+      </div>
+    </aside>
+  </div>
+
+  <!-- MOBILE-FIRST COMPACT BOTTOM CONSTRUCTION DOCK (100vw, collapsible) -->
+  <footer id="buildDock" class="bg-slate-900 border-t border-slate-800 px-2 pt-1.5 pb-2 z-20 shrink-0 w-full overflow-hidden">
+    <div class="w-full max-w-7xl mx-auto flex flex-col gap-1.5">
+      
+      <!-- ROW 1: HORIZONTALLY SCROLLABLE CATEGORY TABS + COLLAPSE BUTTON -->
+      <div class="flex items-center justify-between gap-1.5 w-full">
+        <div class="scroll-strip no-scrollbar items-center gap-1.5 flex-1 min-w-0 text-[11px] tech-font">
+          <button data-cat="base" class="cat-tab px-2.5 py-1 rounded bg-amber-600 text-white font-bold shrink-0 whitespace-nowrap">
+            <i class="fa-solid fa-industry mr-1"></i>База и Парки
+          </button>
+          <button data-cat="secondary" class="cat-tab px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:text-white shrink-0 whitespace-nowrap">
+            <i class="fa-solid fa-flask mr-1"></i>Вторичка и Сера
+          </button>
+          <button data-cat="deep" class="cat-tab px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:text-white shrink-0 whitespace-nowrap">
+            <i class="fa-solid fa-atom mr-1"></i>Глубокая и Газ
+          </button>
+          <button data-cat="defense" class="cat-tab px-2.5 py-1 rounded bg-slate-800 text-rose-300 hover:text-white border border-rose-500/30 shrink-0 whitespace-nowrap">
+            <i class="fa-solid fa-shield-halved mr-1"></i>ПВО и Защита
+          </button>
+          <button data-cat="logistics" class="cat-tab px-2.5 py-1 rounded bg-slate-800 text-slate-300 hover:text-white shrink-0 whitespace-nowrap">
+            <i class="fa-solid fa-train mr-1"></i>Отгрузка
+          </button>
+        </div>
+
+        <!-- Collapse / Expand Dock Button -->
+        <button id="btnToggleDock" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 px-2 py-1 rounded text-xs shrink-0" title="Свернуть/развернуть панель строительства">
+          <i id="dockChevron" class="fa-solid fa-chevron-down"></i>
+        </button>
+      </div>
+
+      <!-- ROW 2: TOOLS + HORIZONTALLY SCROLLABLE BUILDING CARDS -->
+      <div id="dockCardsRow" class="flex items-center gap-1.5 w-full overflow-hidden">
+        
+        <!-- FIXED LEFT QUICK TOOLS (Select, Pipe, Bulldoze) -->
+        <div class="flex items-center gap-1 pr-1.5 border-r border-slate-800 shrink-0">
+          <button data-tool="select" class="tool-btn tool-active flex flex-col items-center justify-center w-11 h-12 rounded-lg border border-slate-700 bg-slate-950 active:scale-95">
+            <i class="fa-solid fa-arrow-pointer text-slate-200 text-xs"></i>
+            <span class="text-[9px] font-medium text-slate-300 mt-0.5">Обзор</span>
+          </button>
+
+          <button data-tool="pipe" class="tool-btn flex flex-col items-center justify-center w-11 h-12 rounded-lg border border-slate-700 bg-slate-950 active:scale-95">
+            <i class="fa-solid fa-grip-lines text-sky-400 text-xs"></i>
+            <span class="text-[9px] font-medium text-slate-300">Труба</span>
+            <span class="text-[8px] text-amber-400 tech-font">$50</span>
+          </button>
+
+          <button data-tool="bulldoze" class="tool-btn flex flex-col items-center justify-center w-11 h-12 rounded-lg border border-slate-700 bg-slate-950 active:scale-95">
+            <i class="fa-solid fa-trash-can text-rose-400 text-xs"></i>
+            <span class="text-[9px] font-medium text-slate-300">Снос</span>
+            <span class="text-[8px] text-emerald-400 tech-font">+50%</span>
+          </button>
+        </div>
+
+        <!-- SCROLLABLE CARDS CONTAINER -->
+        <div class="scroll-strip items-center gap-1.5 flex-1 min-w-0 pb-0.5">
+          
+          <!-- TAB 1: BASE & STORAGE -->
+          <div data-cat-panel="base" class="cat-panel flex items-center gap-1.5 shrink-0">
+            <button data-tool="build_tank" class="tool-btn w-[118px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">РВС (120 т)</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$1,200</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Жидкие фракции</div>
+            </button>
+
+            <button data-tool="build_silo" class="tool-btn w-[118px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">Бункер</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$1,400</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Сера и Нефтекокс</div>
+            </button>
+
+            <button data-tool="build_elou" class="tool-btn w-[124px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">ЭЛОУ-АТ</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$4,500</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Перегонка 25 т/ч</div>
+            </button>
+
+            <button data-tool="build_flare" class="tool-btn w-[112px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">Факел</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$800</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Сброс газа</div>
+            </button>
+          </div>
+
+          <!-- TAB 2: SECONDARY & SULFUR -->
+          <div data-cat-panel="secondary" class="cat-panel hidden items-center gap-1.5 shrink-0">
+            <button data-tool="build_reformer" class="tool-btn w-[126px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">Риформинг</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$6,500</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Нафта → АИ-95 + H₂</div>
+            </button>
+
+            <button data-tool="build_isomer" class="tool-btn w-[126px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">Изомеризация</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$8,000</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Нафта → АИ-98</div>
+            </button>
+
+            <button data-tool="build_hydrotreat" class="tool-btn w-[126px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">ГО ДТ</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$7,000</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">ДТ+H₂ → Евро-5+H₂S</div>
+            </button>
+
+            <button data-tool="build_claus" class="tool-btn w-[122px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">Клаус (Сера)</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$5,000</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">H₂S → Сера (без штрафа)</div>
+            </button>
+          </div>
+
+          <!-- TAB 3: DEEP CONVERSION & GAS -->
+          <div data-cat-panel="deep" class="cat-panel hidden items-center gap-1.5 shrink-0">
+            <button data-tool="build_vacuum" class="tool-btn w-[126px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">Вакуум-блок</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$9,500</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Мазут → ВГО + Гудрон</div>
+            </button>
+
+            <button data-tool="build_coker" class="tool-btn w-[126px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">УЗК (Кокс)</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$14,000</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Гудрон → Кокс + ДТ</div>
+            </button>
+
+            <button data-tool="build_hydrocrack" class="tool-btn w-[128px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">Гидрокрекинг</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$22,000</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">ВГО+H₂ → Авиакеросин</div>
+            </button>
+
+            <button data-tool="build_gfu" class="tool-btn w-[122px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-slate-100 truncate">ГФУ (Газ)</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$6,000</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Газ → СУГ + Топливо</div>
+            </button>
+          </div>
+
+          <!-- TAB 4: AIR DEFENSE & PROTECTION (STEP 3) -->
+          <div data-cat-panel="defense" class="cat-panel hidden items-center gap-1.5 shrink-0">
+            <button data-tool="build_net" class="tool-btn w-[126px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-sky-300 truncate">Сетка ОКЗ</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$600</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Поверх колонны / РВС</div>
+            </button>
+
+            <button data-tool="build_ew" class="tool-btn w-[126px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-indigo-300 truncate">РЭБ «Купол»</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$3,200</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Замедление и увод БПЛА</div>
+            </button>
+
+            <button data-tool="build_pantsir" class="tool-btn w-[132px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-rose-300 truncate">ЗРПК Панцирь</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$7,500</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">30-мм пушки + ЗУР (апгр.)</div>
+            </button>
+          </div>
+
+          <!-- TAB 5: LOGISTICS & EXPORT -->
+          <div data-cat-panel="logistics" class="cat-panel hidden items-center gap-1.5 shrink-0">
+            <button data-tool="build_rack" class="tool-btn w-[126px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-emerald-300 truncate">Ж/Д Эстакада</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$2,500</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Налив и полувагоны</div>
+            </button>
+
+            <button data-tool="build_trunk" class="tool-btn w-[134px] h-12 px-2 py-1 rounded-lg border border-slate-700 bg-slate-950 flex flex-col justify-between text-left shrink-0">
+              <div class="flex items-center justify-between w-full">
+                <span class="text-[11px] font-bold text-indigo-300 truncate">Транснефть</span>
+                <span class="text-[10px] font-bold text-amber-400 tech-font">$35,000</span>
+              </div>
+              <div class="text-[9px] text-slate-400 truncate w-full">Авто-труба 24/7</div>
+            </button>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- MNEMONIC & MARKET PRICES MODAL -->
+  <div id="mnemonicModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden items-center justify-center z-50 p-3">
+    <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5 mb-2.5">
+        <h3 class="text-sm sm:text-base font-bold text-amber-400 tech-font flex items-center gap-2">
+          <i class="fa-solid fa-diagram-project"></i> СХЕМА ПЕРЕРАБОТКИ И ЦЕНЫ
+        </h3>
+        <button id="btnCloseMnemonic" class="text-slate-400 hover:text-white p-1"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="mnemonicContent" class="overflow-y-auto space-y-3 text-xs pr-1"></div>
+    </div>
+  </div>
+
+  <!-- TOAST MESSAGE -->
+  <div id="toastMsg" class="fixed top-12 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-amber-500 text-amber-300 px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-2xl pointer-events-none opacity-0 transition-opacity duration-300 z-50 whitespace-nowrap max-w-[92vw] truncate">
+    Сообщение
+  </div>
+
+  <!-- CONFIRM RESET MODAL -->
+  <div id="resetModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 max-w-sm w-full shadow-2xl">
+      <h3 class="text-sm font-bold text-slate-100 mb-1.5 tech-font">Сбросить прогресс завода?</h3>
+      <p class="text-xs text-slate-400 mb-3">Все установки, трубы и ПВО будут удалены, вы начнете заново с капиталом $15,000.</p>
+      <div class="flex justify-end gap-2">
+        <button id="btnCancelReset" class="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">Отмена</button>
+        <button id="btnConfirmReset" class="px-3 py-1.5 rounded bg-rose-600 hover:bg-rose-500 text-white font-semibold text-xs">Начать заново</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. PROCEDURAL WEB AUDIO ENGINE (SIREN, AA GUNS, SAM LAUNCH, EXPLOSIONS)
+       ========================================================================= */
+    const SoundFX = {
+      enabled: true,
+      ctx: null,
+      init() {
+        if (!this.ctx && (window.AudioContext || window.webkitAudioContext)) {
+          this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume();
+        }
+      },
+      playTone(freqStart, freqEnd, duration, type = 'sawtooth', gainVal = 0.08) {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freqStart, now);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), now + duration);
+        gain.gain.setValueAtTime(gainVal, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      },
+      siren() {
+        this.playTone(320, 680, 0.9, 'sawtooth', 0.09);
+        setTimeout(() => this.playTone(680, 310, 0.9, 'sawtooth', 0.08), 900);
+      },
+      aaShot() {
+        this.playTone(240, 65, 0.07, 'square', 0.045);
+      },
+      samLaunch() {
+        this.playTone(180, 820, 0.35, 'sawtooth', 0.07);
+      },
+      explosion() {
+        this.playTone(120, 28, 0.45, 'sawtooth', 0.14);
+      },
+      cash() {
+        this.playTone(580, 880, 0.16, 'sine', 0.06);
+      }
+    };
+
+    /* =========================================================================
+       2. CONSTANTS & PRODUCT DEFINITIONS
+       ========================================================================= */
+    const COLS = 24;
+    const ROWS = 16;
+    const BASE_TILE = 52;
+
+    const PRODUCTS = {
+      none:       { id: 'none',       name: 'Пусто / Авто',      short: 'АВТО',   type: 'liquid', color: '#475569', particle: '#94a3b8', border: '#64748b', price: 0,   trunkEligible: false },
+      crude:      { id: 'crude',      name: 'Сырая нефть',       short: 'НЕФТЬ',  type: 'liquid', color: '#1e293b', particle: '#64748b', border: '#64748b', price: 35,  trunkEligible: false },
+      naphtha:    { id: 'naphtha',    name: 'Прямог. нафта',     short: 'НАФТА',  type: 'liquid', color: '#fcd34d', particle: '#fef08a', border: '#f59e0b', price: 95,  trunkEligible: false },
+      diesel:     { id: 'diesel',     name: 'Прямог. ДТ',        short: 'ДТ-ПР',  type: 'liquid', color: '#38bdf8', particle: '#bae6fd', border: '#0284c7', price: 110, trunkEligible: false },
+      mazut:      { id: 'mazut',      name: 'Мазут М-40',        short: 'МАЗУТ',  type: 'liquid', color: '#581c87', particle: '#a855f7', border: '#7e22ce', price: 48,  trunkEligible: false },
+      gas:        { id: 'gas',        name: 'Сухой/жирный газ',  short: 'ГАЗ',    type: 'gas',    color: '#f97316', particle: '#fdba74', border: '#ea580c', price: 0,   trunkEligible: false },
+      ai95:       { id: 'ai95',       name: 'Риформат АИ-95',    short: 'АИ-95',  type: 'liquid', color: '#fbbf24', particle: '#fef9c3', border: '#d97706', price: 185, trunkEligible: true },
+      ai98:       { id: 'ai98',       name: 'Изомеризат АИ-98',  short: 'АИ-98',  type: 'liquid', color: '#f59e0b', particle: '#ffffff', border: '#b45309', price: 225, trunkEligible: true },
+      diesel_e5:  { id: 'diesel_e5',  name: 'ДТ Евро-5',         short: 'ЕВРО-5', type: 'liquid', color: '#0ea5e9', particle: '#e0f2fe', border: '#0369a1', price: 205, trunkEligible: true },
+      vgo:        { id: 'vgo',        name: 'Вакуумный газойль', short: 'ВГО',    type: 'liquid', color: '#7e22ce', particle: '#d8b4fe', border: '#6b21a8', price: 78,  trunkEligible: false },
+      gudron:     { id: 'gudron',     name: 'Гудрон',            short: 'ГУДРОН', type: 'liquid', color: '#3b0764', particle: '#9333ea', border: '#581c87', price: 32,  trunkEligible: false },
+      jet:        { id: 'jet',        name: 'Авиакеросин ТС-1',  short: 'АВИА',   type: 'liquid', color: '#2dd4bf', particle: '#ccfbf1', border: '#0d9488', price: 265, trunkEligible: true },
+      lpg:        { id: 'lpg',        name: 'Пропан-бутан СУГ',  short: 'СУГ',    type: 'liquid', color: '#fb923c', particle: '#ffedd5', border: '#ea580c', price: 135, trunkEligible: false },
+      hydrogen:   { id: 'hydrogen',   name: 'Водород (ВСГ)',     short: 'H₂',     type: 'gas',    color: '#22d3ee', particle: '#ecfeff', border: '#06b6d4', price: 0,   trunkEligible: false },
+      h2s:        { id: 'h2s',        name: 'Сероводород H₂S',   short: 'H₂S',    type: 'gas',    color: '#a3e635', particle: '#ecfccb', border: '#65a30d', price: 0,   trunkEligible: false },
+      sulfur:     { id: 'sulfur',     name: 'Гранул. сера',      short: 'СЕРА',   type: 'solid',  color: '#eab308', particle: '#fef08a', border: '#ca8a04', price: 90,  trunkEligible: false },
+      coke:       { id: 'coke',       name: 'Нефтяной кокс',     short: 'КОКС',   type: 'solid',  color: '#78716c', particle: '#d6d3d1', border: '#57534e', price: 120, trunkEligible: false }
+    };
+
+    const BUILDING_CATALOG = {
+      valve:      { name: 'Приемная задвижка',   short: 'ВХОД',  cost: 0,     maxHp: 200, color: '#0284c7', desc: 'Входной узел магистрального нефтепровода.' },
+      tank:       { name: 'Резервуар РВС',       short: 'РВС',   cost: 1200,  maxHp: 120, color: '#38bdf8', desc: 'Буферный резервуар для жидких фракций и СУГ.' },
+      silo:       { name: 'Бункер-склад',        short: 'СКЛАД', cost: 1400,  maxHp: 140, color: '#eab308', desc: 'Силос для гранулированной серы и нефтяного кокса.' },
+      elou:       { name: 'Установка ЭЛОУ-АТ',   short: 'АТ',    cost: 4500,  maxHp: 180, color: '#f59e0b', desc: 'Первичная перегонка нефти на газ, нафту, ДТ и мазут.' },
+      flare:      { name: 'Факельный ствол',     short: 'ФАКЕЛ', cost: 800,   maxHp: 100, color: '#f97316', desc: 'Сжигание излишков углеводородных газов.' },
+      reformer:   { name: 'Кат. риформинг',      short: 'РИФОРМ',cost: 6500,  maxHp: 180, color: '#fbbf24', desc: 'Нафта → Риформат АИ-95 (80%), Водород H₂ (10%), Газ (10%).' },
+      isomer:     { name: 'Изомеризация',        short: 'ИЗОМ',  cost: 8000,  maxHp: 180, color: '#facc15', desc: 'Нафта → Изомеризат АИ-98 (95%), Сухой газ (5%).' },
+      hydrotreat: { name: 'Гидроочистка ДТ',     short: 'ГО ДТ', cost: 7000,  maxHp: 180, color: '#0ea5e9', desc: 'Прямог. ДТ + H₂ → ДТ Евро-5 (95%), Сероводород H₂S (5%).' },
+      claus:      { name: 'Установка Клауса',    short: 'КЛАУС', cost: 5000,  maxHp: 160, color: '#a3e635', desc: 'Утилизирует H₂S в товарную серу (95%). Снимает эко-штрафы.' },
+      vacuum:     { name: 'Вакуумный блок (ВБ)', short: 'ВБ',    cost: 9500,  maxHp: 200, color: '#9333ea', desc: 'Мазут → Вакуумный газойль ВГО (55%) и Гудрон (45%).' },
+      coker:      { name: 'УЗК (Коксование)',    short: 'УЗК',   cost: 14000, maxHp: 220, color: '#a8a29e', desc: 'Гудрон → Кокс (25%), ДТ (50%), Нафта (15%), Газ (10%).' },
+      hydrocrack: { name: 'Гидрокрекинг',        short: 'ГК',    cost: 22000, maxHp: 240, color: '#2dd4bf', desc: 'ВГО + H₂ → Авиакеросин (85%), Нафта (10%), Газ (5%).' },
+      gfu:        { name: 'ГФУ (Газофракц.)',    short: 'ГФУ',   cost: 6000,  maxHp: 160, color: '#fb923c', desc: 'Газ → СУГ (60%) и топливный газ для печей (40%).' },
+      ew:         { name: 'Комплекс РЭБ «Купол»',short: 'РЭБ',   cost: 3200,  maxHp: 110, color: '#6366f1', desc: 'В радиусе действия замедляет БПЛА на 50% и сбивает их с курса в пустырь.' },
+      pantsir:    { name: 'ЗРПК «Панцирь»',      short: 'ПАНЦИРЬ',cost: 7500, maxHp: 150, color: '#f43f5e', desc: 'Автоматические 30-мм зенитные пушки. Можно оснастить ракетами ЗУР.' },
+      rack:       { name: 'Ж/Д Эстакада',        short: 'Ж/Д',   cost: 2500,  maxHp: 150, color: '#10b981', desc: 'Налив цистерн и погрузка полувагонов (сера/кокс).' },
+      trunk:      { name: 'Транснефть (Труба)',  short: 'ТРУБА', cost: 35000, maxHp: 220, color: '#6366f1', desc: 'Магистральный продуктопровод: автоэкспорт светлых продуктов 24/7.' }
+    };
+
+    const PIPE_COST = 50;
+    const NET_COST = 600;
+    const SAM_SHOT_COST = 300;
+    const FIRE_EXTINGUISH_COST = 300;
+
+    /* =========================================================================
+       3. GAME STATE & PERSISTENCE
+       ========================================================================= */
+    let state = {
+      money: 15000,
+      simSpeed: 1,
+      trainTimer: 25,
+      trainMaxTime: 25,
+      raidTimer: 120,
+      raidWave: 1,
+      raidActive: false,
+      selectedTool: 'select',
+      selectedCell: null,
+      showLabels: true,
+      grid: [],
+      drones: [],
+      projectiles: [],
+      particles: [],
+      metrics: {
+        totalOutputRate: 0,
+        h2Produced: 0,
+        h2Consumed: 0,
+        h2sVented: 0,
+        ecoPenaltyPerSec: 0,
+        fuelGasSavedPerSec: 0,
+        trunkRevenuePerSec: 0
+      }
+    };
+
+    function createEmptyCell(x, y) {
+      return {
+        x, y,
+        building: null,
+        pipe: false,
+        pipeFlow: { product: 'none', rate: 0, dir: null },
+        burning: false,
+        fireTimer: 0
+      };
+    }
+
+    function initDefaultMap() {
+      state.money = 15000;
+      state.simSpeed = 1;
+      state.trainTimer = 25;
+      state.raidTimer = 120;
+      state.raidWave = 1;
+      state.raidActive = false;
+      state.selectedCell = null;
+      state.drones = [];
+      state.projectiles = [];
+      state.particles = [];
+      state.grid = [];
+
+      for (let y = 0; y < ROWS; y++) {
+        const row = [];
+        for (let x = 0; x < COLS; x++) {
+          row.push(createEmptyCell(x, y));
+        }
+        state.grid.push(row);
+      }
+
+      // Starter Inlet Valve
+      state.grid[7][1].building = {
+        type: 'valve',
+        hp: 200,
+        maxHp: 200,
+        hasNet: false,
+        targetRate: 15,
+        maxRate: 20,
+        level: 1,
+        upgradeCost: 2000,
+        currentOut: 0,
+        status: 'Готов к подаче'
+      };
+    }
+
+    function saveGame() {
+      try {
+        const payload = {
+          money: state.money,
+          trainTimer: state.trainTimer,
+          raidTimer: state.raidTimer,
+          raidWave: state.raidWave,
+          grid: state.grid
+        };
+        localStorage.setItem('npz_step3_save', JSON.stringify(payload));
+      } catch (e) {}
+    }
+
+    function loadGame() {
+      try {
+        const raw = localStorage.getItem('npz_step3_save');
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        if (data && Array.isArray(data.grid) && data.grid.length === ROWS && data.grid[0].length === COLS) {
+          state.money = data.money ?? 15000;
+          state.trainTimer = data.trainTimer ?? 25;
+          state.raidTimer = data.raidTimer ?? 120;
+          state.raidWave = data.raidWave ?? 1;
+          state.grid = data.grid;
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    if (!loadGame()) {
+      initDefaultMap();
+    }
+
+    /* =========================================================================
+       4. GRAPH NETWORK & REFINERY SIMULATION ENGINE (WITH FIRE/DAMAGE CHECKS)
+       ========================================================================= */
+    function isCellOperational(cell) {
+      if (!cell || cell.burning) return false;
+      if (cell.building && cell.building.hp <= 0) return false;
+      return true;
+    }
+
+    function getNeighbors(x, y) {
+      const dirs = [
+        { dx: 0, dy: -1, name: 'N' },
+        { dx: 1, dy: 0,  name: 'E' },
+        { dx: 0, dy: 1,  name: 'S' },
+        { dx: -1, dy: 0, name: 'W' }
+      ];
+      const res = [];
+      for (const d of dirs) {
+        const nx = x + d.dx;
+        const ny = y + d.dy;
+        if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS) {
+          res.push({ cell: state.grid[ny][nx], dir: d.name });
+        }
+      }
+      return res;
+    }
+
+    function findConnectedBuildings(startCell, targetTypes) {
+      const visited = new Set();
+      const queue = [{ cell: startCell, path: [startCell] }];
+      visited.add(`${startCell.x},${startCell.y}`);
+      const results = [];
+
+      while (queue.length > 0) {
+        const { cell, path } = queue.shift();
+        const neighbors = getNeighbors(cell.x, cell.y);
+
+        for (const n of neighbors) {
+          const key = `${n.cell.x},${n.cell.y}`;
+          if (visited.has(key)) continue;
+
+          // Pipes or buildings that are burning block flow!
+          if (n.cell.pipe && !n.cell.burning) {
+            visited.add(key);
+            queue.push({ cell: n.cell, path: [...path, n.cell] });
+          } else if (n.cell.building && isCellOperational(n.cell) && targetTypes.includes(n.cell.building.type)) {
+            visited.add(key);
+            results.push({ buildingCell: n.cell, path: [...path, n.cell] });
+          }
+        }
+      }
+      return results;
+    }
+
+    function illuminatePath(path, product, rate) {
+      if (rate <= 0.001) return;
+      for (let i = 0; i < path.length; i++) {
+        const c = path[i];
+        if (c.pipe) {
+          c.pipeFlow.product = product;
+          c.pipeFlow.rate = rate;
+          if (i + 1 < path.length) {
+            const next = path[i + 1];
+            c.pipeFlow.dir = { dx: next.x - c.x, dy: next.y - c.y };
+          }
+        }
+      }
+    }
+
+    function findStorageFor(links, product) {
+      const pInfo = PRODUCTS[product];
+      const requiredType = pInfo.type === 'solid' ? 'silo' : 'tank';
+
+      const candidates = links.filter(l => {
+        const b = l.buildingCell.building;
+        if (b.type !== requiredType) return false;
+        if (b.amount >= b.capacity - 0.05) return false;
+        if (b.filter !== 'none' && b.filter !== product) return false;
+        if (b.product !== 'none' && b.product !== product) return false;
+        return true;
+      });
+
+      candidates.sort((a, b) => {
+        const fa = a.buildingCell.building.filter === product ? 0 : 1;
+        const fb = b.buildingCell.building.filter === product ? 0 : 1;
+        return fa - fb;
+      });
+
+      return candidates[0] || null;
+    }
+
+    function depositProduct(storageLink, product, tons, rate) {
+      if (!storageLink || tons <= 0) return;
+      const b = storageLink.buildingCell.building;
+      b.product = product;
+      b.amount = Math.min(b.capacity, b.amount + tons);
+      illuminatePath(storageLink.path, product, rate);
+    }
+
+    function getAvailableFeedstock(unitCell, product) {
+      const links = findConnectedBuildings(unitCell, ['tank']);
+      const valid = links.filter(l => {
+        const b = l.buildingCell.building;
+        return b.product === product && b.amount > 0.001;
+      });
+      let totalTons = 0;
+      for (const v of valid) totalTons += v.buildingCell.building.amount;
+      return { totalTons, links: valid };
+    }
+
+    function consumeFeedstock(feedLinks, tonsToConsume, product, rate) {
+      let rem = tonsToConsume;
+      for (const link of feedLinks) {
+        if (rem <= 0) break;
+        const b = link.buildingCell.building;
+        const take = Math.min(b.amount, rem);
+        b.amount -= take;
+        rem -= take;
+        if (b.amount <= 0.001) {
+          b.amount = 0;
+          if (b.filter === 'none') b.product = 'none';
+        }
+        illuminatePath(link.path, product, rate);
+      }
+    }
+
+    function simulateTick(dtHours, dtRealSec) {
+      // Reset visual pipe flows
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          state.grid[y][x].pipeFlow = { product: 'none', rate: 0, dir: null };
+        }
+      }
+
+      const byType = {
+        valve: [], tank: [], silo: [], elou: [], flare: [],
+        reformer: [], isomer: [], hydrotreat: [], claus: [],
+        vacuum: [], coker: [], hydrocrack: [], gfu: [],
+        rack: [], trunk: []
+      };
+
+      // Process fires & building damage first
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const cell = state.grid[y][x];
+          if (cell.burning) {
+            cell.fireTimer += dtRealSec;
+            if (cell.building) {
+              cell.building.hp = Math.max(0, cell.building.hp - 3.5 * dtRealSec);
+              cell.building.status = cell.building.hp <= 0 ? 'РАЗРУШЕНО ВЗРЫВОМ (Требуется ремонт)' : '🔥 ПОЖАР! Установка остановлена';
+              cell.building.statusType = 'error';
+            }
+            // Chance for fire to spread to adjacent flammable cells
+            if (Math.random() < 0.035 * dtRealSec) {
+              const adj = getNeighbors(x, y);
+              const target = adj[Math.floor(Math.random() * adj.length)];
+              if (target && !target.cell.burning && (target.cell.pipe || target.cell.building)) {
+                target.cell.burning = true;
+                showToast(`🔥 Пожар перекинулся на [${target.cell.x}, ${target.cell.y}]!`);
+              }
+            }
+          }
+
+          const b = cell.building;
+          if (b && byType[b.type]) {
+            if (!isCellOperational(cell)) {
+              if (!cell.burning && b.hp <= 0) {
+                b.status = 'РАЗРУШЕНО (Требуется капремонт)';
+                b.statusType = 'error';
+              }
+              continue;
+            }
+            byType[b.type].push(cell);
+          }
+        }
+      }
+
+      const resetUnit = (u, msg = 'Ожидание сырья') => {
+        u.inRate = 0;
+        u.outRates = {};
+        u.status = msg;
+        u.statusType = 'idle';
+      };
+
+      byType.elou.forEach(c => resetUnit(c.building));
+      byType.reformer.forEach(c => resetUnit(c.building));
+      byType.isomer.forEach(c => resetUnit(c.building));
+      byType.hydrotreat.forEach(c => resetUnit(c.building));
+      byType.claus.forEach(c => resetUnit(c.building, 'Ожидание H₂S'));
+      byType.vacuum.forEach(c => resetUnit(c.building));
+      byType.coker.forEach(c => resetUnit(c.building));
+      byType.hydrocrack.forEach(c => resetUnit(c.building));
+      byType.gfu.forEach(c => resetUnit(c.building, 'Ожидание газа'));
+      byType.flare.forEach(c => { c.building.burnRate = 0; c.building.h2sRate = 0; });
+
+      let totalH2ProducedTons = 0;
+      let totalH2ConsumedTons = 0;
+      let totalH2SVentedTons = 0;
+      let fuelGasGeneratedTons = 0;
+      let totalRefinedOutput = 0;
+
+      function routeHydrocarbonGas(sourceCell, gasTons, gasRate) {
+        if (gasTons <= 0.0001) return true;
+        const links = findConnectedBuildings(sourceCell, ['gfu', 'flare']);
+        const gfuLink = links.find(l => l.buildingCell.building.type === 'gfu');
+        const flareLink = links.find(l => l.buildingCell.building.type === 'flare');
+
+        if (gfuLink) {
+          const gfu = gfuLink.buildingCell.building;
+          gfu.pendingGasTons = (gfu.pendingGasTons || 0) + gasTons;
+          gfu.pendingGasPaths = gfu.pendingGasPaths || [];
+          gfu.pendingGasPaths.push({ path: gfuLink.path, rate: gasRate });
+          return true;
+        }
+        if (flareLink) {
+          flareLink.buildingCell.building.burnRate += gasRate;
+          illuminatePath(flareLink.path, 'gas', gasRate);
+          return true;
+        }
+        return false;
+      }
+
+      // 1. INLET VALVES
+      for (const vCell of byType.valve) {
+        const v = vCell.building;
+        v.currentOut = 0;
+        if (v.targetRate <= 0) {
+          v.status = 'Задвижка закрыта';
+          continue;
+        }
+
+        const targets = findConnectedBuildings(vCell, ['tank', 'elou', 'rack']);
+        const validTargets = targets.filter(t => {
+          const tb = t.buildingCell.building;
+          if (tb.type === 'tank') {
+            return (tb.filter === 'none' || tb.filter === 'crude') &&
+                   (tb.product === 'none' || tb.product === 'crude') &&
+                   tb.amount < tb.capacity - 0.01;
+          }
+          return true;
+        });
+
+        if (validTargets.length === 0) {
+          v.status = 'Нет приемника / обрыв трубы';
+          continue;
+        }
+
+        validTargets.sort((a, b) => (a.buildingCell.building.type === 'tank' ? -1 : 1));
+        const chosen = validTargets[0];
+        const tb = chosen.buildingCell.building;
+        const flow = v.targetRate;
+
+        if (tb.type === 'tank') {
+          const space = tb.capacity - tb.amount;
+          const actualTons = Math.min(space, flow * dtHours);
+          if (actualTons > 0) {
+            tb.product = 'crude';
+            tb.amount += actualTons;
+            v.currentOut = actualTons / dtHours;
+            v.status = `Подача в РВС (${v.currentOut.toFixed(1)} т/ч)`;
+            illuminatePath(chosen.path, 'crude', v.currentOut);
+          }
+        } else if (tb.type === 'elou') {
+          tb.directCrudeAvailable = (tb.directCrudeAvailable || 0) + flow * dtHours;
+          tb.directCrudePath = chosen.path;
+          v.currentOut = flow;
+          v.status = `Прямая подача в АТ (${flow.toFixed(1)} т/ч)`;
+        } else if (tb.type === 'rack') {
+          tb.bufferCrude = Math.min(tb.maxBuffer, (tb.bufferCrude || 0) + flow * dtHours);
+          v.currentOut = flow;
+          v.status = `Сброс нефти на Ж/Д (${flow.toFixed(1)} т/ч)`;
+          illuminatePath(chosen.path, 'crude', flow);
+        }
+      }
+
+      // 2. ELOU-AT
+      for (const eCell of byType.elou) {
+        const elou = eCell.building;
+        const feed = getAvailableFeedstock(eCell, 'crude');
+        const availTons = (elou.directCrudeAvailable || 0) + feed.totalTons;
+
+        if (availTons <= 0.001) {
+          elou.status = 'Нет сырой нефти';
+          elou.statusType = 'warn';
+          elou.directCrudeAvailable = 0;
+          continue;
+        }
+
+        const outLinks = findConnectedBuildings(eCell, ['flare', 'gfu', 'tank']);
+        const hasGasSink = outLinks.some(l => l.buildingCell.building.type === 'flare' || l.buildingCell.building.type === 'gfu');
+        const nTank = findStorageFor(outLinks, 'naphtha');
+        const dTank = findStorageFor(outLinks, 'diesel');
+        const mTank = findStorageFor(outLinks, 'mazut');
+
+        if (!hasGasSink) {
+          elou.status = 'АВАРИЯ: Подключите Факел или ГФУ!';
+          elou.statusType = 'error';
+          elou.directCrudeAvailable = 0;
+          continue;
+        }
+        if (!nTank || !dTank || !mTank) {
+          const miss = [];
+          if (!nTank) miss.push('Нафта');
+          if (!dTank) miss.push('ДТ');
+          if (!mTank) miss.push('Мазут');
+          elou.status = `ЗАХЛЕБЫВАНИЕ: Нет РВС [${miss.join(', ')}]`;
+          elou.statusType = 'error';
+          elou.directCrudeAvailable = 0;
+          continue;
+        }
+
+        const desired = Math.min(availTons, elou.maxCapacity * dtHours);
+        const maxBySpace = Math.min(
+          desired,
+          (nTank.buildingCell.building.capacity - nTank.buildingCell.building.amount) / 0.20,
+          (dTank.buildingCell.building.capacity - dTank.buildingCell.building.amount) / 0.30,
+          (mTank.buildingCell.building.capacity - mTank.buildingCell.building.amount) / 0.45
+        );
+
+        if (maxBySpace <= 0.0001) {
+          elou.status = 'Приемные РВС заполнены';
+          elou.statusType = 'error';
+          elou.directCrudeAvailable = 0;
+          continue;
+        }
+
+        let rem = maxBySpace;
+        const rate = maxBySpace / dtHours;
+        if (elou.directCrudeAvailable > 0) {
+          const take = Math.min(elou.directCrudeAvailable, rem);
+          rem -= take;
+          if (elou.directCrudePath) illuminatePath(elou.directCrudePath, 'crude', rate);
+        }
+        elou.directCrudeAvailable = 0;
+        consumeFeedstock(feed.links, rem, 'crude', rate);
+
+        routeHydrocarbonGas(eCell, maxBySpace * 0.05, rate * 0.05);
+        depositProduct(nTank, 'naphtha', maxBySpace * 0.20, rate * 0.20);
+        depositProduct(dTank, 'diesel',  maxBySpace * 0.30, rate * 0.30);
+        depositProduct(mTank, 'mazut',   maxBySpace * 0.45, rate * 0.45);
+
+        elou.inRate = rate;
+        elou.outRates = { gas: rate * 0.05, naphtha: rate * 0.20, diesel: rate * 0.30, mazut: rate * 0.45 };
+        elou.status = `В работе (${rate.toFixed(1)} / ${elou.maxCapacity} т/ч)`;
+        elou.statusType = 'ok';
+        totalRefinedOutput += rate;
+      }
+
+      // 3. CATALYTIC REFORMING
+      const h2Pools = [];
+      for (const rCell of byType.reformer) {
+        const ref = rCell.building;
+        const feed = getAvailableFeedstock(rCell, 'naphtha');
+        if (feed.totalTons <= 0.001) {
+          ref.status = 'Нет прямогонной нафты';
+          ref.statusType = 'warn';
+          continue;
+        }
+
+        const outLinks = findConnectedBuildings(rCell, ['tank', 'flare', 'gfu', 'hydrotreat', 'hydrocrack']);
+        const ai95Tank = findStorageFor(outLinks, 'ai95');
+        const hasGasSink = outLinks.some(l => l.buildingCell.building.type === 'flare' || l.buildingCell.building.type === 'gfu');
+
+        if (!ai95Tank || !hasGasSink) {
+          ref.status = !ai95Tank ? 'Нет свободного РВС под АИ-95' : 'Подключите Факел/ГФУ';
+          ref.statusType = 'error';
+          continue;
+        }
+
+        const desired = Math.min(feed.totalTons, ref.maxCapacity * dtHours);
+        const maxBySpace = Math.min(desired, (ai95Tank.buildingCell.building.capacity - ai95Tank.buildingCell.building.amount) / 0.80);
+        if (maxBySpace <= 0.0001) continue;
+
+        const rate = maxBySpace / dtHours;
+        consumeFeedstock(feed.links, maxBySpace, 'naphtha', rate);
+        depositProduct(ai95Tank, 'ai95', maxBySpace * 0.80, rate * 0.80);
+        routeHydrocarbonGas(rCell, maxBySpace * 0.10, rate * 0.10);
+
+        const h2Tons = maxBySpace * 0.10;
+        const h2Rate = rate * 0.10;
+        totalH2ProducedTons += h2Tons;
+        h2Pools.push({ sourceCell: rCell, availableTons: h2Tons, rate: h2Rate });
+
+        ref.inRate = rate;
+        ref.outRates = { ai95: rate * 0.80, h2: h2Rate, gas: rate * 0.10 };
+        ref.status = `Риформинг активен (${rate.toFixed(1)} т/ч)`;
+        ref.statusType = 'ok';
+        totalRefinedOutput += rate;
+      }
+
+      // 4. ISOMERIZATION
+      for (const iCell of byType.isomer) {
+        const iso = iCell.building;
+        const feed = getAvailableFeedstock(iCell, 'naphtha');
+        if (feed.totalTons <= 0.001) {
+          iso.status = 'Нет нафты на входе';
+          iso.statusType = 'warn';
+          continue;
+        }
+
+        const outLinks = findConnectedBuildings(iCell, ['tank', 'flare', 'gfu']);
+        const ai98Tank = findStorageFor(outLinks, 'ai98');
+        const hasGasSink = outLinks.some(l => l.buildingCell.building.type === 'flare' || l.buildingCell.building.type === 'gfu');
+        if (!ai98Tank || !hasGasSink) {
+          iso.status = !ai98Tank ? 'Нет РВС под АИ-98' : 'Подключите Факел/ГФУ';
+          iso.statusType = 'error';
+          continue;
+        }
+
+        const desired = Math.min(feed.totalTons, iso.maxCapacity * dtHours);
+        const maxBySpace = Math.min(desired, (ai98Tank.buildingCell.building.capacity - ai98Tank.buildingCell.building.amount) / 0.95);
+        if (maxBySpace <= 0.0001) continue;
+
+        const rate = maxBySpace / dtHours;
+        consumeFeedstock(feed.links, maxBySpace, 'naphtha', rate);
+        depositProduct(ai98Tank, 'ai98', maxBySpace * 0.95, rate * 0.95);
+        routeHydrocarbonGas(iCell, maxBySpace * 0.05, rate * 0.05);
+
+        iso.inRate = rate;
+        iso.outRates = { ai98: rate * 0.95, gas: rate * 0.05 };
+        iso.status = `Выпуск АИ-98 (${rate.toFixed(1)} т/ч)`;
+        iso.statusType = 'ok';
+        totalRefinedOutput += rate;
+      }
+
+      function consumeConnectedHydrogen(consumerCell, neededTons) {
+        if (neededTons <= 0) return 0;
+        const links = findConnectedBuildings(consumerCell, ['reformer']);
+        let gathered = 0;
+        for (const link of links) {
+          if (gathered >= neededTons) break;
+          const pool = h2Pools.find(p => p.sourceCell === link.buildingCell && p.availableTons > 0.00001);
+          if (pool) {
+            const take = Math.min(pool.availableTons, neededTons - gathered);
+            pool.availableTons -= take;
+            gathered += take;
+            illuminatePath(link.path, 'hydrogen', take / dtHours);
+          }
+        }
+        totalH2ConsumedTons += gathered;
+        return gathered;
+      }
+
+      // 5. DIESEL HYDROTREATING
+      for (const hCell of byType.hydrotreat) {
+        const ht = hCell.building;
+        const feed = getAvailableFeedstock(hCell, 'diesel');
+        if (feed.totalTons <= 0.001) {
+          ht.status = 'Нет прямогонного ДТ';
+          ht.statusType = 'warn';
+          continue;
+        }
+
+        const outLinks = findConnectedBuildings(hCell, ['tank', 'claus', 'flare']);
+        const e5Tank = findStorageFor(outLinks, 'diesel_e5');
+        const clausLink = outLinks.find(l => l.buildingCell.building.type === 'claus');
+        const flareLink = outLinks.find(l => l.buildingCell.building.type === 'flare');
+
+        if (!e5Tank || (!clausLink && !flareLink)) {
+          ht.status = !e5Tank ? 'Нет РВС под ДТ Евро-5' : 'Нет отвода H₂S (нужен Клаус)';
+          ht.statusType = 'error';
+          continue;
+        }
+
+        const maxDesired = Math.min(
+          feed.totalTons,
+          ht.maxCapacity * dtHours,
+          (e5Tank.buildingCell.building.capacity - e5Tank.buildingCell.building.amount) / 0.95
+        );
+
+        const neededH2 = maxDesired * 0.04;
+        const suppliedH2 = consumeConnectedHydrogen(hCell, neededH2);
+
+        if (suppliedH2 <= 0.00001) {
+          ht.status = 'ДЕФИЦИТ H₂: Подключите Риформинг!';
+          ht.statusType = 'error';
+          continue;
+        }
+
+        const actualProcessed = Math.min(maxDesired, suppliedH2 / 0.04);
+        const rate = actualProcessed / dtHours;
+        consumeFeedstock(feed.links, actualProcessed, 'diesel', rate);
+        depositProduct(e5Tank, 'diesel_e5', actualProcessed * 0.95, rate * 0.95);
+
+        const h2sTons = actualProcessed * 0.05;
+        const h2sRate = rate * 0.05;
+        if (clausLink) {
+          const claus = clausLink.buildingCell.building;
+          claus.pendingH2STons = (claus.pendingH2STons || 0) + h2sTons;
+          claus.pendingH2SPaths = claus.pendingH2SPaths || [];
+          claus.pendingH2SPaths.push({ path: clausLink.path, rate: h2sRate });
+        } else if (flareLink) {
+          flareLink.buildingCell.building.h2sRate += h2sRate;
+          flareLink.buildingCell.building.burnRate += h2sRate;
+          totalH2SVentedTons += h2sTons;
+          illuminatePath(flareLink.path, 'h2s', h2sRate);
+        }
+
+        ht.inRate = rate;
+        ht.outRates = { diesel_e5: rate * 0.95, h2s: h2sRate };
+        ht.status = `Выпуск ДТ Евро-5 (${rate.toFixed(1)} т/ч)`;
+        ht.statusType = 'ok';
+        totalRefinedOutput += rate;
+      }
+
+      // 6. VACUUM UNIT
+      for (const vCell of byType.vacuum) {
+        const vac = vCell.building;
+        const feed = getAvailableFeedstock(vCell, 'mazut');
+        if (feed.totalTons <= 0.001) {
+          vac.status = 'Нет мазута на входе';
+          vac.statusType = 'warn';
+          continue;
+        }
+
+        const outLinks = findConnectedBuildings(vCell, ['tank']);
+        const vgoTank = findStorageFor(outLinks, 'vgo');
+        const gudTank = findStorageFor(outLinks, 'gudron');
+
+        if (!vgoTank || !gudTank) {
+          vac.status = 'Нужны РВС под ВГО и Гудрон';
+          vac.statusType = 'error';
+          continue;
+        }
+
+        const desired = Math.min(feed.totalTons, vac.maxCapacity * dtHours);
+        const maxBySpace = Math.min(
+          desired,
+          (vgoTank.buildingCell.building.capacity - vgoTank.buildingCell.building.amount) / 0.55,
+          (gudTank.buildingCell.building.capacity - gudTank.buildingCell.building.amount) / 0.45
+        );
+        if (maxBySpace <= 0.0001) continue;
+
+        const rate = maxBySpace / dtHours;
+        consumeFeedstock(feed.links, maxBySpace, 'mazut', rate);
+        depositProduct(vgoTank, 'vgo',    maxBySpace * 0.55, rate * 0.55);
+        depositProduct(gudTank, 'gudron', maxBySpace * 0.45, rate * 0.45);
+
+        vac.inRate = rate;
+        vac.outRates = { vgo: rate * 0.55, gudron: rate * 0.45 };
+        vac.status = `Вакуумный блок (${rate.toFixed(1)} т/ч)`;
+        vac.statusType = 'ok';
+        totalRefinedOutput += rate;
+      }
+
+      // 7. DELAYED COKER (UZK)
+      for (const cCell of byType.coker) {
+        const cok = cCell.building;
+        const feed = getAvailableFeedstock(cCell, 'gudron');
+        if (feed.totalTons <= 0.001) {
+          cok.status = 'Нет гудрона на входе';
+          cok.statusType = 'warn';
+          continue;
+        }
+
+        const outLinks = findConnectedBuildings(cCell, ['silo', 'tank', 'flare', 'gfu']);
+        const cokeSilo = findStorageFor(outLinks, 'coke');
+        const dTank    = findStorageFor(outLinks, 'diesel');
+        const nTank    = findStorageFor(outLinks, 'naphtha');
+        const hasGasSink = outLinks.some(l => l.buildingCell.building.type === 'flare' || l.buildingCell.building.type === 'gfu');
+
+        if (!cokeSilo || !dTank || !nTank || !hasGasSink) {
+          cok.status = 'Нужны Бункер Кокса, РВС ДТ, Нафта и Газ';
+          cok.statusType = 'error';
+          continue;
+        }
+
+        const desired = Math.min(feed.totalTons, cok.maxCapacity * dtHours);
+        const maxBySpace = Math.min(
+          desired,
+          (cokeSilo.buildingCell.building.capacity - cokeSilo.buildingCell.building.amount) / 0.25,
+          (dTank.buildingCell.building.capacity - dTank.buildingCell.building.amount) / 0.50,
+          (nTank.buildingCell.building.capacity - nTank.buildingCell.building.amount) / 0.15
+        );
+        if (maxBySpace <= 0.0001) continue;
+
+        const rate = maxBySpace / dtHours;
+        consumeFeedstock(feed.links, maxBySpace, 'gudron', rate);
+        depositProduct(cokeSilo, 'coke',    maxBySpace * 0.25, rate * 0.25);
+        depositProduct(dTank,    'diesel',  maxBySpace * 0.50, rate * 0.50);
+        depositProduct(nTank,    'naphtha', maxBySpace * 0.15, rate * 0.15);
+        routeHydrocarbonGas(cCell, maxBySpace * 0.10, rate * 0.10);
+
+        cok.inRate = rate;
+        cok.outRates = { coke: rate * 0.25, diesel: rate * 0.50, naphtha: rate * 0.15, gas: rate * 0.10 };
+        cok.status = `Коксование гудрона (${rate.toFixed(1)} т/ч)`;
+        cok.statusType = 'ok';
+        totalRefinedOutput += rate;
+      }
+
+      // 8. HYDROCRACKING
+      for (const hcCell of byType.hydrocrack) {
+        const hc = hcCell.building;
+        const feed = getAvailableFeedstock(hcCell, 'vgo');
+        if (feed.totalTons <= 0.001) {
+          hc.status = 'Нет ВГО на входе';
+          hc.statusType = 'warn';
+          continue;
+        }
+
+        const outLinks = findConnectedBuildings(hcCell, ['tank', 'flare', 'gfu']);
+        const jetTank = findStorageFor(outLinks, 'jet');
+        const nTank   = findStorageFor(outLinks, 'naphtha');
+        const hasGasSink = outLinks.some(l => l.buildingCell.building.type === 'flare' || l.buildingCell.building.type === 'gfu');
+
+        if (!jetTank || !nTank || !hasGasSink) {
+          hc.status = 'Нужны РВС Авиакеросин, Нафта и Газ';
+          hc.statusType = 'error';
+          continue;
+        }
+
+        const maxDesired = Math.min(
+          feed.totalTons,
+          hc.maxCapacity * dtHours,
+          (jetTank.buildingCell.building.capacity - jetTank.buildingCell.building.amount) / 0.85,
+          (nTank.buildingCell.building.capacity - nTank.buildingCell.building.amount) / 0.10
+        );
+
+        const neededH2 = maxDesired * 0.06;
+        const suppliedH2 = consumeConnectedHydrogen(hcCell, neededH2);
+
+        if (suppliedH2 <= 0.00001) {
+          hc.status = 'ДЕФИЦИТ H₂: Нужен Риформинг!';
+          hc.statusType = 'error';
+          continue;
+        }
+
+        const actualProcessed = Math.min(maxDesired, suppliedH2 / 0.06);
+        const rate = actualProcessed / dtHours;
+        consumeFeedstock(feed.links, actualProcessed, 'vgo', rate);
+        depositProduct(jetTank, 'jet',     actualProcessed * 0.85, rate * 0.85);
+        depositProduct(nTank,   'naphtha', actualProcessed * 0.10, rate * 0.10);
+        routeHydrocarbonGas(hcCell, actualProcessed * 0.05, rate * 0.05);
+
+        hc.inRate = rate;
+        hc.outRates = { jet: rate * 0.85, naphtha: rate * 0.10, gas: rate * 0.05 };
+        hc.status = `Гидрокрекинг (${rate.toFixed(1)} т/ч)`;
+        hc.statusType = 'ok';
+        totalRefinedOutput += rate;
+      }
+
+      // 9. CLAUS SULFUR UNIT
+      for (const clCell of byType.claus) {
+        const cl = clCell.building;
+        const incomingH2S = cl.pendingH2STons || 0;
+        const paths = cl.pendingH2SPaths || [];
+        cl.pendingH2STons = 0;
+        cl.pendingH2SPaths = [];
+
+        if (incomingH2S <= 0.00001) {
+          cl.status = 'Ожидание H₂S с ГО ДТ';
+          cl.statusType = 'idle';
+          continue;
+        }
+
+        const outLinks = findConnectedBuildings(clCell, ['silo']);
+        const sulfurSilo = findStorageFor(outLinks, 'sulfur');
+        const rate = incomingH2S / dtHours;
+
+        if (!sulfurSilo) {
+          cl.status = 'АВАРИЯ: Подключите Бункер для серы!';
+          cl.statusType = 'error';
+          totalH2SVentedTons += incomingH2S;
+          continue;
+        }
+
+        paths.forEach(p => illuminatePath(p.path, 'h2s', p.rate));
+        depositProduct(sulfurSilo, 'sulfur', incomingH2S * 0.95, rate * 0.95);
+
+        cl.inRate = rate;
+        cl.outRates = { sulfur: rate * 0.95 };
+        cl.status = `Утилизация H₂S (${(rate * 0.95).toFixed(2)} т/ч серы)`;
+        cl.statusType = 'ok';
+      }
+
+      // 10. GFU
+      for (const gCell of byType.gfu) {
+        const gfu = gCell.building;
+        const incomingGas = gfu.pendingGasTons || 0;
+        const paths = gfu.pendingGasPaths || [];
+        gfu.pendingGasTons = 0;
+        gfu.pendingGasPaths = [];
+
+        if (incomingGas <= 0.00001) {
+          gfu.status = 'Ожидание газа';
+          gfu.statusType = 'idle';
+          continue;
+        }
+
+        const outLinks = findConnectedBuildings(gCell, ['tank', 'flare']);
+        const lpgTank = findStorageFor(outLinks, 'lpg');
+        const flareLink = outLinks.find(l => l.buildingCell.building.type === 'flare');
+        const rate = incomingGas / dtHours;
+
+        paths.forEach(p => illuminatePath(p.path, 'gas', p.rate));
+
+        if (lpgTank) {
+          depositProduct(lpgTank, 'lpg', incomingGas * 0.60, rate * 0.60);
+        } else if (flareLink) {
+          flareLink.buildingCell.building.burnRate += rate * 0.60;
+          illuminatePath(flareLink.path, 'gas', rate * 0.60);
+        }
+
+        fuelGasGeneratedTons += incomingGas * 0.40;
+        gfu.inRate = rate;
+        gfu.outRates = { lpg: rate * 0.60, fuel: rate * 0.40 };
+        gfu.status = `ГФУ активна (${rate.toFixed(1)} т/ч)`;
+        gfu.statusType = 'ok';
+      }
+
+      // 11. RACK & TRUNK PIPELINE
+      for (const rCell of byType.rack) {
+        const links = findConnectedBuildings(rCell, ['tank', 'silo']);
+        for (const link of links) {
+          const b = link.buildingCell.building;
+          if (b.product !== 'none' && b.amount > 0.05) {
+            illuminatePath(link.path, b.product, 12);
+          }
+        }
+      }
+
+      let trunkRevThisTick = 0;
+      for (const trCell of byType.trunk) {
+        const tr = trCell.building;
+        tr.currentFlow = 0;
+        const links = findConnectedBuildings(trCell, ['tank']);
+        let capLeftTons = tr.maxRate * dtHours;
+
+        for (const link of links) {
+          if (capLeftTons <= 0.0001) break;
+          const tb = link.buildingCell.building;
+          const pInfo = PRODUCTS[tb.product];
+          if (!pInfo || !pInfo.trunkEligible || tb.amount <= 0.01) continue;
+
+          const take = Math.min(tb.amount, capLeftTons);
+          tb.amount -= take;
+          capLeftTons -= take;
+          trunkRevThisTick += take * pInfo.price;
+          tr.currentFlow += take / dtHours;
+
+          if (tb.amount <= 0.001) {
+            tb.amount = 0;
+            if (tb.filter === 'none') tb.product = 'none';
+          }
+          illuminatePath(link.path, pInfo.id, take / dtHours);
+        }
+      }
+
+      const fuelBonus = fuelGasGeneratedTons * 85;
+      const ecoPenalty = totalH2SVentedTons * 950;
+
+      state.money += trunkRevThisTick + fuelBonus - ecoPenalty;
+      if (state.money < 0) state.money = 0;
+
+      state.metrics.totalOutputRate = totalRefinedOutput;
+      state.metrics.h2Produced = totalH2ProducedTons / dtHours;
+      state.metrics.h2Consumed = totalH2ConsumedTons / dtHours;
+      state.metrics.h2sVented = totalH2SVentedTons / dtHours;
+      state.metrics.ecoPenaltyPerSec = ecoPenalty / dtRealSec;
+      state.metrics.fuelGasSavedPerSec = fuelBonus / dtRealSec;
+      state.metrics.trunkRevenuePerSec = trunkRevThisTick / dtRealSec;
+    }
+
+    function dispatchRailwayTrain() {
+      let totalRevenue = 0;
+      let totalTonsLoaded = 0;
+
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const cell = state.grid[y][x];
+          const b = cell.building;
+          if (!b || b.type !== 'rack' || !isCellOperational(cell)) continue;
+
+          let rackCapacityLeft = b.capacityPerTrain;
+
+          if (b.bufferCrude > 0.1) {
+            const take = Math.min(b.bufferCrude, rackCapacityLeft);
+            b.bufferCrude -= take;
+            rackCapacityLeft -= take;
+            totalTonsLoaded += take;
+            totalRevenue += take * PRODUCTS.crude.price;
+          }
+
+          const links = findConnectedBuildings(cell, ['tank', 'silo']);
+          links.sort((a, z) => (PRODUCTS[z.buildingCell.building.product]?.price || 0) - (PRODUCTS[a.buildingCell.building.product]?.price || 0));
+
+          for (const link of links) {
+            if (rackCapacityLeft <= 0.1) break;
+            const sb = link.buildingCell.building;
+            if (sb.product === 'none' || sb.amount <= 0.1) continue;
+
+            const prodInfo = PRODUCTS[sb.product];
+            const take = Math.min(sb.amount, rackCapacityLeft);
+            sb.amount -= take;
+            rackCapacityLeft -= take;
+            totalTonsLoaded += take;
+            totalRevenue += take * prodInfo.price;
+
+            if (sb.amount <= 0.05) {
+              sb.amount = 0;
+              if (sb.filter === 'none') sb.product = 'none';
+            }
+          }
+        }
+      }
+
+      if (totalRevenue > 0) {
+        state.money += totalRevenue;
+        SoundFX.cash();
+        showToast(`🚂 Отгружено ${totalTonsLoaded.toFixed(1)} т: +$${Math.round(totalRevenue).toLocaleString()}`);
+      }
+      saveGame();
+    }
+
+    /* =========================================================================
+       5. AIR DEFENSE, UAV RAID WAVES, EW JAMMING & PANTSIR COMBAT (60 FPS)
+       ========================================================================= */
+    function pickTargetForDrone(isHeavy) {
+      const highValue = [];
+      const standard = [];
+
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const cell = state.grid[y][x];
+          if (cell.building && cell.building.hp > 0) {
+            const wx = (x + 0.5) * BASE_TILE;
+            const wy = (y + 0.5) * BASE_TILE;
+            const t = cell.building.type;
+            if (['hydrocrack', 'coker', 'vacuum', 'reformer', 'elou', 'hydrotreat'].includes(t)) {
+              highValue.push({ gx: x, gy: y, wx, wy });
+            } else {
+              standard.push({ gx: x, gy: y, wx, wy });
+            }
+          } else if (cell.pipe && !cell.burning) {
+            standard.push({ gx: x, gy: y, wx: (x + 0.5) * BASE_TILE, wy: (y + 0.5) * BASE_TILE });
+          }
+        }
+      }
+
+      if (isHeavy && highValue.length > 0) {
+        return highValue[Math.floor(Math.random() * highValue.length)];
+      }
+      const pool = highValue.concat(standard);
+      if (pool.length > 0) {
+        return pool[Math.floor(Math.random() * pool.length)];
+      }
+      return { gx: Math.floor(COLS / 2), gy: Math.floor(ROWS / 2), wx: (COLS * BASE_TILE) / 2, wy: (ROWS * BASE_TILE) / 2 };
+    }
+
+    function spawnAirRaidWave() {
+      const wave = state.raidWave++;
+      const count = Math.min(14, 3 + wave * 2);
+      SoundFX.siren();
+      showToast(`🚨 ВОЗДУШНАЯ ТРЕВОГА! Волна #${wave} (${count} БПЛА)! Тапайте по дронам!`);
+
+      for (let i = 0; i < count; i++) {
+        const isHeavy = i % 3 === 2 && wave >= 2;
+        const target = pickTargetForDrone(isHeavy);
+
+        // Spawn outside perimeter on one of 4 sides
+        const side = Math.floor(Math.random() * 4);
+        const mapW = COLS * BASE_TILE;
+        const mapH = ROWS * BASE_TILE;
+        let sx = 0, sy = 0;
+        const pad = 70 + i * 28;
+        if (side === 0) { sx = Math.random() * mapW; sy = -pad; }
+        else if (side === 1) { sx = mapW + pad; sy = Math.random() * mapH; }
+        else if (side === 2) { sx = Math.random() * mapW; sy = mapH + pad; }
+        else { sx = -pad; sy = Math.random() * mapH; }
+
+        state.drones.push({
+          id: Math.random().toString(36).slice(2),
+          x: sx,
+          y: sy,
+          targetGx: target.gx,
+          targetGy: target.gy,
+          tx: target.wx,
+          ty: target.wy,
+          hp: isHeavy ? 65 : 30,
+          maxHp: isHeavy ? 65 : 30,
+          speed: isHeavy ? 54 : 38,
+          isHeavy,
+          jammed: false
+        });
+      }
+    }
+
+    function spawnExplosionParticles(wx, wy, color = '#f97316', count = 16) {
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 20 + Math.random() * 75;
+        state.particles.push({
+          x: wx, y: wy,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          life: 0.45 + Math.random() * 0.35,
+          maxLife: 0.8,
+          color,
+          size: 2 + Math.random() * 3
+        });
+      }
+    }
+
+    function damageDrone(drone, dmg) {
+      drone.hp -= dmg;
+      if (drone.hp <= 0) {
+        drone.dead = true;
+        SoundFX.explosion();
+        spawnExplosionParticles(drone.x, drone.y, '#fbbf24', 18);
+        const reward = drone.isHeavy ? 150 : 75;
+        state.money += reward;
+      }
+    }
+
+    function handleDroneImpact(drone) {
+      drone.dead = true;
+      SoundFX.explosion();
+
+      const gx = Math.floor(drone.x / BASE_TILE);
+      const gy = Math.floor(drone.y / BASE_TILE);
+      if (gx < 0 || gx >= COLS || gy < 0 || gy >= ROWS) {
+        // Crashed in empty wasteland due to EW jamming!
+        spawnExplosionParticles(drone.x, drone.y, '#94a3b8', 12);
+        return;
+      }
+
+      const cell = state.grid[gy][gx];
+
+      // 1. Check Protective Net (ОКЗ)
+      if (cell.building && cell.building.hasNet) {
+        cell.building.hasNet = false;
+        spawnExplosionParticles(drone.x, drone.y, '#38bdf8', 20);
+        showToast(`🛡️ Сетка ОКЗ на [${gx},${gy}] перехватила БПЛА и порвалась!`);
+        return;
+      }
+
+      // 2. Direct hit on Building
+      if (cell.building) {
+        const dmg = drone.isHeavy ? 110 : 65;
+        cell.building.hp = Math.max(0, cell.building.hp - dmg);
+        cell.burning = true;
+        spawnExplosionParticles(drone.x, drone.y, '#ef4444', 28);
+        showToast(`💥 ПОПАДАНИЕ в ${BUILDING_CATALOG[cell.building.type]?.name}! Начался пожар!`);
+        return;
+      }
+
+      // 3. Direct hit on Pipe
+      if (cell.pipe) {
+        cell.pipe = false;
+        cell.burning = true;
+        spawnExplosionParticles(drone.x, drone.y, '#f97316', 22);
+        showToast(`💥 Трубопровод на [${gx},${gy}] разрушен взрывом БПЛА!`);
+        return;
+      }
+
+      // 4. Empty ground crater
+      spawnExplosionParticles(drone.x, drone.y, '#64748b', 12);
+    }
+
+    function updateCombat(dt) {
+      // Collect active EW & Pantsir stations
+      const ewStations = [];
+      const pantsirs = [];
+
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const cell = state.grid[y][x];
+          if (!cell.building || !isCellOperational(cell)) continue;
+          const wx = (x + 0.5) * BASE_TILE;
+          const wy = (y + 0.5) * BASE_TILE;
+          if (cell.building.type === 'ew') {
+            ewStations.push({ wx, wy, radius: 185 });
+          } else if (cell.building.type === 'pantsir') {
+            pantsirs.push({ b: cell.building, wx, wy });
+          }
+        }
+      }
+
+      // Update Pantsir cooldowns & auto-fire
+      for (const p of pantsirs) {
+        p.b.gunCooldown = Math.max(0, (p.b.gunCooldown || 0) - dt);
+        p.b.samCooldown = Math.max(0, (p.b.samCooldown || 0) - dt);
+
+        if (state.drones.length === 0) continue;
+
+        // 1. SAM Missile Engagement (Long Range: 290px, costs $300 per shot)
+        if (p.b.hasSam && p.b.samEnabled && p.b.samCooldown <= 0 && state.money >= SAM_SHOT_COST) {
+          let bestTarget = null;
+          let bestDist = 295;
+          for (const d of state.drones) {
+            if (d.dead) continue;
+            const dist = Math.hypot(d.x - p.wx, d.y - p.wy);
+            if (dist < bestDist && dist > 95) {
+              bestDist = dist;
+              bestTarget = d;
+            }
+          }
+          if (bestTarget) {
+            state.money -= SAM_SHOT_COST;
+            p.b.samCooldown = 2.6;
+            SoundFX.samLaunch();
+            state.projectiles.push({
+              type: 'sam',
+              x: p.wx,
+              y: p.wy,
+              target: bestTarget,
+              speed: 310,
+              damage: 70
+            });
+          }
+        }
+
+        // 2. Twin 30mm Autocannons (Medium Range: 155px, cheap automatic fire)
+        if (p.b.gunCooldown <= 0) {
+          let closest = null;
+          let minDist = 155;
+          for (const d of state.drones) {
+            if (d.dead) continue;
+            const dist = Math.hypot(d.x - p.wx, d.y - p.wy);
+            if (dist < minDist) {
+              minDist = dist;
+              closest = d;
+            }
+          }
+          if (closest) {
+            p.b.gunCooldown = 0.22;
+            SoundFX.aaShot();
+            state.projectiles.push({
+              type: 'bullet',
+              x: p.wx,
+              y: p.wy,
+              tx: closest.x + (Math.random() - 0.5) * 14,
+              ty: closest.y + (Math.random() - 0.5) * 14,
+              target: closest,
+              speed: 520,
+              damage: 14
+            });
+          }
+        }
+      }
+
+      // Update Projectiles (Bullets & SAMs)
+      for (const proj of state.projectiles) {
+        if (proj.type === 'sam') {
+          if (!proj.target || proj.target.dead) {
+            proj.dead = true;
+            continue;
+          }
+          const dx = proj.target.x - proj.x;
+          const dy = proj.target.y - proj.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 14) {
+            proj.dead = true;
+            damageDrone(proj.target, proj.damage);
+          } else {
+            proj.x += (dx / dist) * proj.speed * dt;
+            proj.y += (dy / dist) * proj.speed * dt;
+          }
+        } else {
+          // Tracer bullet
+          const dx = proj.tx - proj.x;
+          const dy = proj.ty - proj.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 16) {
+            proj.dead = true;
+            if (proj.target && !proj.target.dead && Math.hypot(proj.target.x - proj.tx, proj.target.y - proj.ty) < 22) {
+              damageDrone(proj.target, proj.damage);
+            }
+          } else {
+            proj.x += (dx / dist) * proj.speed * dt;
+            proj.y += (dy / dist) * proj.speed * dt;
+          }
+        }
+      }
+      state.projectiles = state.projectiles.filter(p => !p.dead);
+
+      // Update Drones
+      for (const d of state.drones) {
+        if (d.dead) continue;
+
+        // Check EW Kupol jamming
+        let speedMult = 1;
+        for (const ew of ewStations) {
+          if (Math.hypot(d.x - ew.wx, d.y - ew.wy) <= ew.radius) {
+            speedMult = 0.5;
+            if (!d.jammed && Math.random() < 0.35 * dt) {
+              d.jammed = true;
+              // Deflect drone into empty corner/wasteland
+              d.tx += (Math.random() - 0.5) * 260;
+              d.ty += (Math.random() - 0.5) * 260;
+            }
+          }
+        }
+
+        const dx = d.tx - d.x;
+        const dy = d.ty - d.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 10) {
+          handleDroneImpact(d);
+        } else {
+          d.x += (dx / dist) * d.speed * speedMult * dt;
+          d.y += (dy / dist) * d.speed * speedMult * dt;
+        }
+      }
+      state.drones = state.drones.filter(d => !d.dead);
+      state.raidActive = state.drones.length > 0;
+
+      // Update Particles
+      for (const pt of state.particles) {
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.life -= dt;
+      }
+      state.particles = state.particles.filter(pt => pt.life > 0);
+    }
+
+    function tryTapShootDrone(wx, wy) {
+      let hit = null;
+      let minDist = 34; // Generous mobile finger tap radius!
+      for (const d of state.drones) {
+        const dist = Math.hypot(d.x - wx, d.y - wy);
+        if (dist < minDist) {
+          minDist = dist;
+          hit = d;
+        }
+      }
+      if (hit) {
+        SoundFX.aaShot();
+        // Mobile fire group tracer from nearest edge
+        state.projectiles.push({
+          type: 'bullet',
+          x: hit.x + (Math.random() - 0.5) * 90,
+          y: hit.y + 85,
+          tx: hit.x,
+          ty: hit.y,
+          target: hit,
+          speed: 650,
+          damage: 16
+        });
+        spawnExplosionParticles(hit.x, hit.y, '#fde047', 5);
+        return true;
+      }
+      return false;
+    }
+
+    /* =========================================================================
+       6. CANVAS RENDERING, MINIMAP & CAMERA SYSTEM
+       ========================================================================= */
+    const canvas = document.getElementById('plantCanvas');
+    const ctx = canvas.getContext('2d');
+    const wrapper = document.getElementById('canvasWrapper');
+    const miniCanvas = document.getElementById('minimapCanvas');
+    const miniCtx = miniCanvas.getContext('2d');
+
+    let cam = {
+      x: 0,
+      y: 0,
+      zoom: 1,
+      isDragging: false,
+      dragStartX: 0,
+      dragStartY: 0,
+      isDrawingPipe: false
+    };
+
+    function centerCamera() {
+      const rect = wrapper.getBoundingClientRect();
+      const mapW = COLS * BASE_TILE;
+      const mapH = ROWS * BASE_TILE;
+      const fitZoom = Math.min((rect.width - 24) / mapW, (rect.height - 24) / mapH, 1.15);
+      cam.zoom = Math.max(0.4, fitZoom);
+      cam.x = (rect.width - mapW * cam.zoom) / 2;
+      cam.y = (rect.height - mapH * cam.zoom) / 2;
+    }
+
+    function resizeCanvas() {
+      const rect = wrapper.getBoundingClientRect();
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      if (cam.x === 0 && cam.y === 0) centerCamera();
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function screenToWorld(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        wx: (clientX - rect.left - cam.x) / cam.zoom,
+        wy: (clientY - rect.top - cam.y) / cam.zoom
+      };
+    }
+
+    function screenToGrid(clientX, clientY) {
+      const { wx, wy } = screenToWorld(clientX, clientY);
+      const gx = Math.floor(wx / BASE_TILE);
+      const gy = Math.floor(wy / BASE_TILE);
+      if (gx >= 0 && gx < COLS && gy >= 0 && gy < ROWS) {
+        return { x: gx, y: gy };
+      }
+      return null;
+    }
+
+    let lastFrameTime = performance.now();
+    function drawFrame(now) {
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+
+      if (state.simSpeed > 0) {
+        updateCombat(dt * state.simSpeed);
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#070b14';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      ctx.translate(cam.x, cam.y);
+      ctx.scale(cam.zoom, cam.zoom);
+
+      const mapW = COLS * BASE_TILE;
+      const mapH = ROWS * BASE_TILE;
+
+      // Ground
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, mapW, mapH);
+
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= COLS; x++) {
+        ctx.beginPath();
+        ctx.moveTo(x * BASE_TILE, 0);
+        ctx.lineTo(x * BASE_TILE, mapH);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= ROWS; y++) {
+        ctx.beginPath();
+        ctx.moveTo(0, y * BASE_TILE);
+        ctx.lineTo(mapW, y * BASE_TILE);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(0, 0, mapW, mapH);
+
+      drawDefenseRangesLayer();
+      drawPipesLayer(now);
+      drawBuildingsLayer(now);
+      drawFiresAndCombatLayer(now);
+
+      if (state.selectedCell) {
+        const { x, y } = state.selectedCell;
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(x * BASE_TILE + 2, y * BASE_TILE + 2, BASE_TILE - 4, BASE_TILE - 4);
+      }
+
+      ctx.restore();
+      drawMinimap();
+      requestAnimationFrame(drawFrame);
+    }
+
+    function drawDefenseRangesLayer() {
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const cell = state.grid[y][x];
+          const b = cell.building;
+          if (!b || !isCellOperational(cell)) continue;
+          const cx = (x + 0.5) * BASE_TILE;
+          const cy = (y + 0.5) * BASE_TILE;
+
+          if (b.type === 'ew') {
+            ctx.fillStyle = 'rgba(99, 102, 241, 0.08)';
+            ctx.strokeStyle = 'rgba(99, 102, 241, 0.35)';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 185, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          } else if (b.type === 'pantsir') {
+            // 30mm gun range
+            ctx.strokeStyle = 'rgba(244, 63, 94, 0.35)';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 155, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // SAM missile range
+            if (b.hasSam && b.samEnabled) {
+              ctx.strokeStyle = 'rgba(251, 191, 36, 0.25)';
+              ctx.setLineDash([5, 5]);
+              ctx.beginPath();
+              ctx.arc(cx, cy, 295, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
+          }
+        }
+      }
+    }
+
+    function drawMinimap() {
+      const mw = miniCanvas.width;
+      const mh = miniCanvas.height;
+      const cw = mw / COLS;
+      const ch = mh / ROWS;
+
+      miniCtx.fillStyle = '#090d16';
+      miniCtx.fillRect(0, 0, mw, mh);
+
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const cell = state.grid[y][x];
+          if (cell.burning) {
+            miniCtx.fillStyle = '#ef4444';
+            miniCtx.fillRect(x * cw, y * ch, cw, ch);
+          } else if (cell.pipe) {
+            const p = PRODUCTS[cell.pipeFlow.product];
+            miniCtx.fillStyle = cell.pipeFlow.rate > 0 ? p.color : '#334155';
+            miniCtx.fillRect(x * cw + 1, y * ch + 1, cw - 2, ch - 2);
+          } else if (cell.building) {
+            const cat = BUILDING_CATALOG[cell.building.type];
+            miniCtx.fillStyle = cat ? cat.color : '#f59e0b';
+            miniCtx.fillRect(x * cw, y * ch, cw, ch);
+          }
+        }
+      }
+
+      // Draw Drones on Minimap Radar
+      miniCtx.fillStyle = '#f43f5e';
+      for (const d of state.drones) {
+        const dx = Math.max(0, Math.min(mw - 3, (d.x / BASE_TILE) * cw));
+        const dy = Math.max(0, Math.min(mh - 3, (d.y / BASE_TILE) * ch));
+        miniCtx.fillRect(dx, dy, 3, 3);
+      }
+
+      const vx = (-cam.x / cam.zoom) / BASE_TILE * cw;
+      const vy = (-cam.y / cam.zoom) / BASE_TILE * ch;
+      const vw = (canvas.width / cam.zoom) / BASE_TILE * cw;
+      const vh = (canvas.height / cam.zoom) / BASE_TILE * ch;
+      miniCtx.strokeStyle = '#f8fafc';
+      miniCtx.lineWidth = 1;
+      miniCtx.strokeRect(vx, vy, vw, vh);
+    }
+
+    miniCanvas.addEventListener('pointerdown', (e) => {
+      const rect = miniCanvas.getBoundingClientRect();
+      const gx = ((e.clientX - rect.left) / rect.width) * COLS;
+      const gy = ((e.clientY - rect.top) / rect.height) * ROWS;
+      cam.x = canvas.width / 2 - gx * BASE_TILE * cam.zoom;
+      cam.y = canvas.height / 2 - gy * BASE_TILE * cam.zoom;
+    });
+
+    function hasConnectionAt(x, y) {
+      if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return false;
+      const c = state.grid[y][x];
+      return c.pipe || c.building !== null;
+    }
+
+    function drawPipesLayer(now) {
+      const half = BASE_TILE / 2;
+
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const cell = state.grid[y][x];
+          if (!cell.pipe) continue;
+
+          const cx = x * BASE_TILE + half;
+          const cy = y * BASE_TILE + half;
+
+          const n = hasConnectionAt(x, y - 1);
+          const e = hasConnectionAt(x + 1, y);
+          const s = hasConnectionAt(x, y + 1);
+          const w = hasConnectionAt(x - 1, y);
+
+          ctx.strokeStyle = '#475569';
+          ctx.lineWidth = 9;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          if (n) { ctx.moveTo(cx, cy); ctx.lineTo(cx, y * BASE_TILE); }
+          if (s) { ctx.moveTo(cx, cy); ctx.lineTo(cx, (y + 1) * BASE_TILE); }
+          if (w) { ctx.moveTo(cx, cy); ctx.lineTo(x * BASE_TILE, cy); }
+          if (e) { ctx.moveTo(cx, cy); ctx.lineTo((x + 1) * BASE_TILE, cy); }
+          if (!n && !s && !w && !e) ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+          ctx.stroke();
+
+          const prod = PRODUCTS[cell.pipeFlow.product] || PRODUCTS.none;
+          ctx.strokeStyle = cell.pipeFlow.rate > 0 ? prod.color : '#1e293b';
+          ctx.lineWidth = 4.5;
+          ctx.beginPath();
+          if (n) { ctx.moveTo(cx, cy); ctx.lineTo(cx, y * BASE_TILE); }
+          if (s) { ctx.moveTo(cx, cy); ctx.lineTo(cx, (y + 1) * BASE_TILE); }
+          if (w) { ctx.moveTo(cx, cy); ctx.lineTo(x * BASE_TILE, cy); }
+          if (e) { ctx.moveTo(cx, cy); ctx.lineTo((x + 1) * BASE_TILE, cy); }
+          ctx.stroke();
+
+          ctx.fillStyle = '#64748b';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (cell.pipeFlow.rate > 0 && cell.pipeFlow.dir) {
+            const pulse = ((now * 0.0028) % 1) - 0.5;
+            const px = cx + cell.pipeFlow.dir.dx * pulse * BASE_TILE * 0.72;
+            const py = cy + cell.pipeFlow.dir.dy * pulse * BASE_TILE * 0.72;
+            ctx.fillStyle = prod.particle;
+            ctx.beginPath();
+            ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    function drawBuildingsLayer(now) {
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          const cell = state.grid[y][x];
+          const b = cell.building;
+          if (!b) continue;
+
+          const px = x * BASE_TILE;
+          const py = y * BASE_TILE;
+          const cx = px + BASE_TILE / 2;
+          const cy = py + BASE_TILE / 2;
+          const spec = BUILDING_CATALOG[b.type] || { short: '?', color: '#64748b' };
+
+          ctx.fillStyle = b.hp <= 0 ? '#1c1917' : '#1e293b';
+          ctx.beginPath();
+          ctx.roundRect(px + 3, py + 3, BASE_TILE - 6, BASE_TILE - 6, 6);
+          ctx.fill();
+          ctx.strokeStyle = cell.burning || b.statusType === 'error' ? '#ef4444' : '#334155';
+          ctx.lineWidth = cell.burning || b.statusType === 'error' ? 2 : 1.5;
+          ctx.stroke();
+
+          if (b.type === 'valve') {
+            ctx.strokeStyle = '#0f172a';
+            ctx.lineWidth = 12;
+            ctx.beginPath();
+            ctx.moveTo(0, cy);
+            ctx.lineTo(cx, cy);
+            ctx.stroke();
+
+            ctx.fillStyle = b.targetRate > 0 ? '#0284c7' : '#475569';
+            ctx.beginPath();
+            ctx.arc(cx, cy - 2, 13, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+
+            if (state.showLabels) {
+              ctx.fillStyle = '#f8fafc';
+              ctx.font = 'bold 8.5px Chakra Petch';
+              ctx.textAlign = 'center';
+              ctx.fillText(`${b.targetRate}т/ч`, cx, py + BASE_TILE - 5);
+            }
+          } else if (b.type === 'tank' || b.type === 'silo') {
+            const activeProd = b.product !== 'none' ? b.product : b.filter;
+            const prod = PRODUCTS[activeProd] || PRODUCTS.none;
+            const fillPct = Math.min(1, b.amount / b.capacity);
+
+            ctx.fillStyle = '#0f172a';
+            if (b.type === 'tank') {
+              ctx.beginPath();
+              ctx.arc(cx, cy - 3, 16, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = prod.border || '#64748b';
+              ctx.lineWidth = 2;
+              ctx.stroke();
+
+              if (fillPct > 0) {
+                ctx.fillStyle = prod.color;
+                ctx.beginPath();
+                ctx.arc(cx, cy - 3, 14.5 * Math.sqrt(fillPct), 0, Math.PI * 2);
+                ctx.fill();
+              }
+            } else {
+              ctx.fillRect(px + 11, py + 7, BASE_TILE - 22, BASE_TILE - 24);
+              ctx.strokeStyle = prod.border || '#ca8a04';
+              ctx.lineWidth = 2;
+              ctx.strokeRect(px + 11, py + 7, BASE_TILE - 22, BASE_TILE - 24);
+
+              if (fillPct > 0) {
+                const h = (BASE_TILE - 26) * fillPct;
+                ctx.fillStyle = prod.color;
+                ctx.fillRect(px + 12, py + 7 + (BASE_TILE - 25 - h), BASE_TILE - 24, h);
+              }
+            }
+
+            if (state.showLabels) {
+              ctx.fillStyle = '#f8fafc';
+              ctx.font = 'bold 8px Chakra Petch';
+              ctx.textAlign = 'center';
+              const tag = activeProd !== 'none' ? prod.short : (b.type === 'silo' ? 'СКЛАД' : 'РВС');
+              ctx.fillText(`${tag} ${Math.round(b.amount)}`, cx, py + BASE_TILE - 4);
+            }
+          } else if (b.type === 'flare') {
+            ctx.fillStyle = '#475569';
+            ctx.beginPath();
+            ctx.arc(cx, cy + 4, 7, 0, Math.PI * 2);
+            ctx.fill();
+
+            const burn = b.burnRate || 0;
+            const isToxic = (b.h2sRate || 0) > 0;
+            const flameSize = burn > 0 ? Math.min(22, 8 + burn * 3.5 + Math.sin(now * 0.02) * 3) : 4;
+            ctx.fillStyle = isToxic ? '#a3e635' : '#f97316';
+            ctx.beginPath();
+            ctx.moveTo(cx - 5, cy + 2);
+            ctx.lineTo(cx + 5, cy + 2);
+            ctx.lineTo(cx, cy + 2 - flameSize);
+            ctx.closePath();
+            ctx.fill();
+          } else if (b.type === 'ew' || b.type === 'pantsir') {
+            ctx.fillStyle = b.type === 'pantsir' ? '#be123c' : '#4338ca';
+            ctx.beginPath();
+            ctx.arc(cx, cy - 2, 13, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            if (b.type === 'pantsir' && b.hasSam) {
+              ctx.fillStyle = '#fbbf24';
+              ctx.fillRect(cx - 8, cy - 11, 4, 9);
+              ctx.fillRect(cx + 4, cy - 11, 4, 9);
+            }
+
+            if (state.showLabels) {
+              ctx.fillStyle = '#f8fafc';
+              ctx.font = 'bold 8px Chakra Petch';
+              ctx.textAlign = 'center';
+              ctx.fillText(spec.short, cx, py + BASE_TILE - 4);
+            }
+          } else if (b.type === 'rack' || b.type === 'trunk') {
+            ctx.fillStyle = b.type === 'trunk' ? '#4f46e5' : '#059669';
+            ctx.beginPath();
+            ctx.roundRect(px + 7, py + 8, BASE_TILE - 14, BASE_TILE - 22, 4);
+            ctx.fill();
+
+            if (state.showLabels) {
+              ctx.fillStyle = '#f8fafc';
+              ctx.font = 'bold 8.5px Chakra Petch';
+              ctx.textAlign = 'center';
+              ctx.fillText(spec.short, cx, py + BASE_TILE - 4);
+            }
+          } else {
+            const isOk = b.statusType === 'ok' && isCellOperational(cell);
+            const isErr = b.statusType === 'error' || !isCellOperational(cell);
+
+            ctx.fillStyle = isOk ? spec.color : '#475569';
+            ctx.beginPath();
+            ctx.roundRect(px + 12, py + 7, 14, 28, 4);
+            ctx.fill();
+
+            ctx.fillStyle = '#334155';
+            ctx.beginPath();
+            ctx.roundRect(px + 29, py + 13, 11, 22, 3);
+            ctx.fill();
+
+            ctx.fillStyle = isErr ? '#ef4444' : isOk ? '#22c55e' : '#eab308';
+            ctx.beginPath();
+            ctx.arc(px + 34, py + 9, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (state.showLabels) {
+              ctx.fillStyle = '#f8fafc';
+              ctx.font = 'bold 8px Chakra Petch';
+              ctx.textAlign = 'center';
+              ctx.fillText(spec.short, cx, py + BASE_TILE - 4);
+            }
+          }
+
+          // Protective Net (ОКЗ) mesh overlay
+          if (b.hasNet) {
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(px + 5, py + 5, BASE_TILE - 10, BASE_TILE - 10);
+            ctx.beginPath();
+            ctx.moveTo(px + 5, py + 5);
+            ctx.lineTo(px + BASE_TILE - 5, py + BASE_TILE - 5);
+            ctx.moveTo(px + BASE_TILE - 5, py + 5);
+            ctx.lineTo(px + 5, py + BASE_TILE - 5);
+            ctx.stroke();
+          }
+
+          // HP bar if damaged
+          if (b.hp < b.maxHp) {
+            const hpPct = Math.max(0, b.hp / b.maxHp);
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(px + 6, py + 2, BASE_TILE - 12, 4);
+            ctx.fillStyle = hpPct > 0.4 ? '#eab308' : '#ef4444';
+            ctx.fillRect(px + 6, py + 2, (BASE_TILE - 12) * hpPct, 4);
+          }
+        }
+      }
+      ctx.textAlign = 'left';
+    }
+
+    function drawFiresAndCombatLayer(now) {
+      // 1. Animated Fires on Grid
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          if (!state.grid[y][x].burning) continue;
+          const cx = (x + 0.5) * BASE_TILE;
+          const cy = (y + 0.5) * BASE_TILE;
+          const flicker = Math.sin(now * 0.025 + x + y) * 4;
+
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 13 + flicker * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.9)';
+          ctx.beginPath();
+          ctx.arc(cx, cy - 2, 7 + flicker * 0.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 2. Projectiles (Tracers & SAMs)
+      for (const proj of state.projectiles) {
+        if (proj.type === 'sam') {
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath();
+          ctx.arc(proj.x, proj.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(proj.x, proj.y);
+          ctx.lineTo(proj.x - (proj.target ? (proj.target.x - proj.x) * 0.12 : 0), proj.y - (proj.target ? (proj.target.y - proj.y) * 0.12 : 0));
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(proj.x, proj.y, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // 3. Incoming UAV Drones
+      for (const d of state.drones) {
+        const ang = Math.atan2(d.ty - d.y, d.tx - d.x);
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        ctx.rotate(ang);
+
+        // Delta-wing UAV silhouette
+        ctx.fillStyle = d.isHeavy ? '#f43f5e' : '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(13, 0);
+        ctx.lineTo(-10, -11);
+        ctx.lineTo(-6, 0);
+        ctx.lineTo(-10, 11);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.restore();
+
+        // Drone HP Bar
+        const hpPct = Math.max(0, d.hp / d.maxHp);
+        ctx.fillStyle = '#090d16';
+        ctx.fillRect(d.x - 12, d.y - 18, 24, 3.5);
+        ctx.fillStyle = '#ef4444';
+        ctx.fillRect(d.x - 12, d.y - 18, 24 * hpPct, 3.5);
+      }
+
+      // 4. Explosion Particles
+      for (const pt of state.particles) {
+        ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    /* =========================================================================
+       7. POINTER INTERACTION (TAP SHOOT UAV, BUILD, PIPE DRAG, PAN/ZOOM)
+       ========================================================================= */
+    function handleCellAction(gx, gy, isDrag = false) {
+      const cell = state.grid[gy][gx];
+      const tool = state.selectedTool;
+
+      if (tool === 'select') {
+        if (!isDrag) {
+          state.selectedCell = { x: gx, y: gy };
+          openInspector(cell);
+        }
+        return;
+      }
+
+      if (tool === 'pipe') {
+        if (!cell.pipe && !cell.building) {
+          if (state.money >= PIPE_COST) {
+            state.money -= PIPE_COST;
+            cell.pipe = true;
+            cell.burning = false;
+            saveGame();
+          } else if (!isDrag) {
+            showToast('Недостаточно средств ($50)!');
+          }
+        }
+        return;
+      }
+
+      if (tool === 'bulldoze') {
+        if (cell.pipe) {
+          cell.pipe = false;
+          cell.burning = false;
+          state.money += Math.round(PIPE_COST * 0.5);
+          saveGame();
+        } else if (cell.building && cell.building.type !== 'valve') {
+          const refund = Math.round((BUILDING_CATALOG[cell.building.type]?.cost || 0) * 0.5);
+          cell.building = null;
+          cell.burning = false;
+          state.money += refund;
+          if (state.selectedCell && state.selectedCell.x === gx && state.selectedCell.y === gy) {
+            closeInspector();
+          }
+          showToast(`Демонтировано (+$${refund})`);
+          saveGame();
+        }
+        return;
+      }
+
+      // Build Protective Net (ОКЗ) over an existing building
+      if (tool === 'build_net' && !isDrag) {
+        if (!cell.building) {
+          showToast('Сетка ОКЗ ставится поверх существующей установки или РВС!');
+          return;
+        }
+        if (cell.building.hasNet) {
+          showToast('На этом объекте уже установлена сетка ОКЗ!');
+          return;
+        }
+        if (state.money < NET_COST) {
+          showToast(`Недостаточно средств ($${NET_COST})!`);
+          return;
+        }
+        state.money -= NET_COST;
+        cell.building.hasNet = true;
+        showToast('🛡️ Установлена защитная сетка ОКЗ!');
+        saveGame();
+        return;
+      }
+
+      if (tool.startsWith('build_') && !isDrag) {
+        if (cell.building || cell.pipe) {
+          showToast('Клетка уже занята!');
+          return;
+        }
+        const bType = tool.replace('build_', '');
+        const spec = BUILDING_CATALOG[bType];
+        if (!spec) return;
+
+        if (state.money < spec.cost) {
+          showToast(`Недостаточно средств! Требуется $${spec.cost.toLocaleString()}`);
+          return;
+        }
+
+        state.money -= spec.cost;
+        cell.burning = false;
+
+        const baseCapacities = {
+          elou: 25, reformer: 15, isomer: 15, hydrotreat: 18,
+          claus: 10, vacuum: 20, coker: 15, hydrocrack: 16, gfu: 15
+        };
+
+        const common = { hp: spec.maxHp || 150, maxHp: spec.maxHp || 150, hasNet: false };
+
+        if (bType === 'tank') {
+          cell.building = { ...common, type: 'tank', capacity: 120, amount: 0, product: 'none', filter: 'none', upgradeCost: 1500 };
+        } else if (bType === 'silo') {
+          cell.building = { ...common, type: 'silo', capacity: 100, amount: 0, product: 'none', filter: 'none', upgradeCost: 1600 };
+        } else if (bType === 'flare') {
+          cell.building = { ...common, type: 'flare', burnRate: 0, h2sRate: 0 };
+        } else if (bType === 'ew') {
+          cell.building = { ...common, type: 'ew' };
+        } else if (bType === 'pantsir') {
+          cell.building = { ...common, type: 'pantsir', hasSam: false, samEnabled: true, gunCooldown: 0, samCooldown: 0 };
+        } else if (bType === 'rack') {
+          cell.building = { ...common, type: 'rack', capacityPerTrain: 70, bufferCrude: 0, maxBuffer: 120, upgradeCost: 3000 };
+        } else if (bType === 'trunk') {
+          cell.building = { ...common, type: 'trunk', maxRate: 30, currentFlow: 0, upgradeCost: 25000 };
+        } else if (baseCapacities[bType]) {
+          cell.building = {
+            ...common,
+            type: bType,
+            maxCapacity: baseCapacities[bType],
+            level: 1,
+            upgradeCost: Math.round(spec.cost * 1.15),
+            inRate: 0,
+            outRates: {},
+            status: 'Ожидание сырья',
+            statusType: 'idle'
+          };
+        }
+
+        state.selectedCell = { x: gx, y: gy };
+        openInspector(cell);
+        showToast(`Построено: ${spec.name}`);
+        saveGame();
+      }
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      SoundFX.init();
+      const { wx, wy } = screenToWorld(e.clientX, e.clientY);
+
+      // Priority 1: Tap to shoot incoming UAV drones!
+      if (state.drones.length > 0 && tryTapShootDrone(wx, wy)) {
+        return;
+      }
+
+      const gridPos = screenToGrid(e.clientX, e.clientY);
+      if (state.selectedTool === 'pipe' || state.selectedTool === 'bulldoze') {
+        cam.isDrawingPipe = true;
+        if (gridPos) handleCellAction(gridPos.x, gridPos.y, false);
+      } else {
+        cam.isDragging = true;
+        cam.dragStartX = e.clientX - cam.x;
+        cam.dragStartY = e.clientY - cam.y;
+        cam.downX = e.clientX;
+        cam.downY = e.clientY;
+      }
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (cam.isDrawingPipe) {
+        const gridPos = screenToGrid(e.clientX, e.clientY);
+        if (gridPos) handleCellAction(gridPos.x, gridPos.y, true);
+      } else if (cam.isDragging) {
+        cam.x = e.clientX - cam.dragStartX;
+        cam.y = e.clientY - cam.dragStartY;
+      }
+    });
+
+    canvas.addEventListener('pointerup', (e) => {
+      if (cam.isDrawingPipe) cam.isDrawingPipe = false;
+      if (cam.isDragging) {
+        cam.isDragging = false;
+        const moved = Math.hypot(e.clientX - cam.downX, e.clientY - cam.downY);
+        if (moved < 6) {
+          const gridPos = screenToGrid(e.clientX, e.clientY);
+          if (gridPos) handleCellAction(gridPos.x, gridPos.y, false);
+        }
+      }
+    });
+
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 0.9;
+      cam.zoom = Math.min(2.0, Math.max(0.4, cam.zoom * factor));
+    }, { passive: false });
+
+    /* =========================================================================
+       8. RESPONSIVE INSPECTOR PANEL (EMERGENCY FIREFIGHTING, REPAIRS, SAM)
+       ========================================================================= */
+    const inspectorPanel = document.getElementById('inspectorPanel');
+    const inspTitle = document.getElementById('inspTitle');
+    const inspBody = document.getElementById('inspBody');
+
+    function openInspector(cell) {
+      inspectorPanel.classList.remove('translate-y-full', 'md:translate-x-full', 'md:hidden');
+      renderInspectorContent(cell);
+    }
+
+    function closeInspector() {
+      inspectorPanel.classList.add('translate-y-full', 'md:translate-x-full', 'md:hidden');
+      state.selectedCell = null;
+    }
+
+    document.getElementById('btnCloseInspector').addEventListener('click', closeInspector);
+
+    function renderInspectorContent(cell) {
+      if (!cell) return;
+      const b = cell.building;
+
+      // Emergency Fire Block if cell is burning
+      let emergencyHtml = '';
+      if (cell.burning) {
+        emergencyHtml += `
+          <div class="bg-rose-950/90 border border-rose-500 p-2.5 rounded space-y-2">
+            <div class="font-bold text-rose-300 flex items-center gap-1.5">
+              <i class="fa-solid fa-fire"></i> ОБЪЕКТ В ОГНЕ! Оборудование остановлено.
+            </div>
+            <button id="btnExtinguishCell" class="w-full bg-rose-600 hover:bg-rose-500 text-white font-bold py-1.5 rounded">
+              <i class="fa-solid fa-fire-extinguisher mr-1"></i> Вызвать пожарный расчет ($${FIRE_EXTINGUISH_COST})
+            </button>
+          </div>
+        `;
+      } else if (b && b.hp < b.maxHp) {
+        const repairCost = Math.max(150, Math.round(((b.maxHp - b.hp) / b.maxHp) * (BUILDING_CATALOG[b.type]?.cost || 1000) * 0.45));
+        emergencyHtml += `
+          <div class="bg-amber-950/80 border border-amber-500 p-2.5 rounded space-y-2">
+            <div class="flex justify-between text-amber-300 font-semibold">
+              <span>Прочность объекта:</span>
+              <span>${Math.round(b.hp)} / ${b.maxHp} HP</span>
+            </div>
+            <button id="btnRepairCell" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-bold py-1.5 rounded">
+              <i class="fa-solid fa-wrench mr-1"></i> Капремонт ($${repairCost.toLocaleString()})
+            </button>
+          </div>
+        `;
+      }
+
+      if (!b) {
+        inspTitle.textContent = cell.pipe ? `Трубопровод [${cell.x}, ${cell.y}]` : `Площадка [${cell.x}, ${cell.y}]`;
+        if (cell.pipe) {
+          const prod = PRODUCTS[cell.pipeFlow.product] || PRODUCTS.none;
+          inspBody.innerHTML = emergencyHtml + `
+            <div class="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-1.5">
+              <div class="flex justify-between"><span class="text-slate-400">Среда:</span><span class="font-bold text-slate-200">${prod.name}</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">Расход:</span><span class="font-mono text-sky-400">${cell.pipeFlow.rate.toFixed(2)} т/ч</span></div>
+            </div>
+          `;
+        } else {
+          inspBody.innerHTML = emergencyHtml + `<p class="text-slate-400">Свободный участок площадки. Выберите установку, трубу или ПВО на нижней панели.</p>`;
+        }
+        bindEmergencyButtons(cell, 0);
+        return;
+      }
+
+      const spec = BUILDING_CATALOG[b.type] || { name: 'Объект', desc: '' };
+      inspTitle.textContent = spec.name;
+
+      // Protective Net Quick-Install Option
+      const netHtml = !b.hasNet ? `
+        <button id="btnInstallNet" class="w-full bg-sky-900/70 hover:bg-sky-800 border border-sky-500/50 text-sky-200 py-1.5 rounded font-semibold">
+          <i class="fa-solid fa-border-all mr-1"></i> Натянуть сетку ОКЗ ($${NET_COST})
+        </button>
+      ` : `<div class="text-sky-400 text-[11px] font-semibold"><i class="fa-solid fa-shield-check mr-1"></i> Защитная сетка ОКЗ установлена</div>`;
+
+      const repairCost = Math.max(150, Math.round(((b.maxHp - b.hp) / b.maxHp) * (spec.cost || 1000) * 0.45));
+
+      if (b.type === 'valve') {
+        inspBody.innerHTML = emergencyHtml + `
+          <div class="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-2.5">
+            <div class="flex justify-between"><span class="text-slate-400">Статус:</span><span class="text-sky-400 font-semibold">${b.status}</span></div>
+            <div>
+              <div class="flex justify-between mb-1"><span class="text-slate-300">Подача нефти:</span><span class="font-bold text-amber-400 tech-font">${b.targetRate} / ${b.maxRate} т/ч</span></div>
+              <input id="valveSlider" type="range" min="0" max="${b.maxRate}" step="1" value="${b.targetRate}" class="w-full accent-amber-500">
+            </div>
+            <button id="btnUpgradeValve" class="w-full bg-sky-700 hover:bg-sky-600 text-white font-semibold py-1.5 rounded">
+              Расширить (+10 т/ч) — $${b.upgradeCost.toLocaleString()}
+            </button>
+            ${netHtml}
+          </div>
+        `;
+        document.getElementById('valveSlider').addEventListener('input', (e) => {
+          b.targetRate = Number(e.target.value);
+          renderInspectorContent(cell);
+        });
+        document.getElementById('btnUpgradeValve').addEventListener('click', () => {
+          if (state.money >= b.upgradeCost) {
+            state.money -= b.upgradeCost;
+            b.maxRate += 10;
+            b.targetRate = b.maxRate;
+            b.upgradeCost = Math.round(b.upgradeCost * 1.75);
+            renderInspectorContent(cell);
+          } else showToast('Недостаточно средств!');
+        });
+      } else if (b.type === 'pantsir') {
+        const samCost = 6500;
+        inspBody.innerHTML = emergencyHtml + `
+          <div class="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-2.5">
+            <p class="text-slate-400 text-[11px]">${spec.desc}</p>
+            <div class="flex justify-between"><span class="text-slate-400">30-мм пушки:</span><span class="text-emerald-400 font-bold">Активны (155м)</span></div>
+            ${!b.hasSam ? `
+              <button id="btnBuySam" class="w-full bg-rose-700 hover:bg-rose-600 text-white font-bold py-2 rounded">
+                <i class="fa-solid fa-rocket mr-1"></i> Установить модуль ракет ЗУР ($${samCost.toLocaleString()})
+              </button>
+            ` : `
+              <div class="flex items-center justify-between bg-slate-900 p-2 rounded border border-slate-700">
+                <span class="text-amber-300 font-semibold">Ракеты ЗУР ($${SAM_SHOT_COST}/пуск):</span>
+                <button id="btnToggleSamMode" class="px-2.5 py-1 rounded text-xs font-bold ${b.samEnabled ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-300'}">
+                  ${b.samEnabled ? 'ВКЛ (Дальний)' : 'ВЫКЛ (Эконом)'}
+                </button>
+              </div>
+            `}
+            ${netHtml}
+          </div>
+        `;
+        document.getElementById('btnBuySam')?.addEventListener('click', () => {
+          if (state.money >= samCost) {
+            state.money -= samCost;
+            b.hasSam = true;
+            b.samEnabled = true;
+            showToast('🚀 ЗРПК «Панцирь-С» оснащен зенитными ракетами!');
+            renderInspectorContent(cell);
+          } else showToast('Недостаточно средств!');
+        });
+        document.getElementById('btnToggleSamMode')?.addEventListener('click', () => {
+          b.samEnabled = !b.samEnabled;
+          renderInspectorContent(cell);
+        });
+      } else if (b.type === 'ew') {
+        inspBody.innerHTML = emergencyHtml + `
+          <div class="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-2">
+            <p class="text-slate-400 text-[11px]">${spec.desc}</p>
+            ${netHtml}
+          </div>
+        `;
+      } else if (b.type === 'tank' || b.type === 'silo') {
+        const prod = PRODUCTS[b.product] || PRODUCTS.none;
+        const pct = Math.min(100, (b.amount / b.capacity) * 100);
+        const options = b.type === 'tank'
+          ? ['none', 'crude', 'naphtha', 'diesel', 'mazut', 'ai95', 'ai98', 'diesel_e5', 'vgo', 'gudron', 'jet', 'lpg']
+          : ['none', 'sulfur', 'coke'];
+
+        const optionsHtml = options.map(key => {
+          const p = PRODUCTS[key];
+          return `<option value="${key}" ${b.filter === key ? 'selected' : ''}>${key === 'none' ? 'Авто (первый)' : `${p.name} ($${p.price}/т)`}</option>`;
+        }).join('');
+
+        inspBody.innerHTML = emergencyHtml + `
+          <div class="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-2">
+            <div class="flex justify-between"><span class="text-slate-400">Продукт:</span><span class="font-bold text-slate-100">${prod.name}</span></div>
+            <div>
+              <div class="flex justify-between text-[11px] mb-1"><span>Заполнение:</span><span class="font-mono text-sky-400">${b.amount.toFixed(1)} / ${b.capacity} т</span></div>
+              <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden"><div class="h-full" style="width:${pct}%; background-color:${prod.color}"></div></div>
+            </div>
+            <select id="tankFilterSelect" class="w-full bg-slate-900 border border-slate-700 rounded p-1.5 text-slate-200">${optionsHtml}</select>
+            <div class="flex gap-2">
+              <button id="btnUpgradeTank" class="flex-1 bg-amber-600 hover:bg-amber-500 text-white font-semibold py-1.5 rounded">+120 т ($${b.upgradeCost.toLocaleString()})</button>
+              <button id="btnDrainTank" class="bg-slate-800 hover:bg-rose-800 text-slate-300 px-2.5 py-1.5 rounded border border-slate-700">Слить</button>
+            </div>
+            ${netHtml}
+          </div>
+        `;
+        document.getElementById('tankFilterSelect').addEventListener('change', (e) => {
+          b.filter = e.target.value;
+          if (b.filter !== 'none' && b.product !== b.filter && b.amount < 0.5) { b.product = 'none'; b.amount = 0; }
+          renderInspectorContent(cell);
+        });
+        document.getElementById('btnUpgradeTank').addEventListener('click', () => {
+          if (state.money >= b.upgradeCost) {
+            state.money -= b.upgradeCost; b.capacity += 120; b.upgradeCost = Math.round(b.upgradeCost * 1.6);
+            renderInspectorContent(cell);
+          } else showToast('Недостаточно средств!');
+        });
+        document.getElementById('btnDrainTank').addEventListener('click', () => {
+          b.amount = 0; b.product = 'none'; renderInspectorContent(cell);
+        });
+      } else if (b.type === 'rack') {
+        inspBody.innerHTML = emergencyHtml + `
+          <div class="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-2">
+            <div class="flex justify-between"><span class="text-slate-400">Состав:</span><span class="font-bold text-emerald-400">${b.capacityPerTrain} т / рейс</span></div>
+            <button id="btnCallTrainNow" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-1.5 rounded"><i class="fa-solid fa-train mr-1"></i> Отгрузить сейчас</button>
+            <button id="btnUpgradeRack" class="w-full bg-slate-800 hover:bg-slate-700 text-slate-200 py-1.5 rounded border border-slate-700">+1 Путь (+50 т) — $${b.upgradeCost.toLocaleString()}</button>
+            ${netHtml}
+          </div>
+        `;
+        document.getElementById('btnCallTrainNow').addEventListener('click', () => { state.trainTimer = state.trainMaxTime; dispatchRailwayTrain(); renderInspectorContent(cell); });
+        document.getElementById('btnUpgradeRack').addEventListener('click', () => {
+          if (state.money >= b.upgradeCost) { state.money -= b.upgradeCost; b.capacityPerTrain += 50; b.upgradeCost = Math.round(b.upgradeCost * 1.75); renderInspectorContent(cell); }
+          else showToast('Недостаточно средств!');
+        });
+      } else if (b.type === 'trunk') {
+        inspBody.innerHTML = emergencyHtml + `
+          <div class="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-2">
+            <div class="flex justify-between"><span class="text-slate-400">Поток:</span><span class="font-mono text-indigo-400 font-bold">${(b.currentFlow || 0).toFixed(1)} / ${b.maxRate} т/ч</span></div>
+            <button id="btnUpgradeTrunk" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-1.5 rounded">+20 т/ч — $${b.upgradeCost.toLocaleString()}</button>
+            ${netHtml}
+          </div>
+        `;
+        document.getElementById('btnUpgradeTrunk').addEventListener('click', () => {
+          if (state.money >= b.upgradeCost) { state.money -= b.upgradeCost; b.maxRate += 20; b.upgradeCost = Math.round(b.upgradeCost * 1.8); renderInspectorContent(cell); }
+          else showToast('Недостаточно средств!');
+        });
+      } else if (b.type === 'flare') {
+        inspBody.innerHTML = emergencyHtml + `
+          <div class="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-2">
+            <div class="flex justify-between"><span class="text-slate-400">Сжигание газа:</span><span class="font-mono text-orange-400 font-bold">${(b.burnRate || 0).toFixed(2)} т/ч</span></div>
+            ${b.h2sRate > 0 ? `<div class="p-2 rounded bg-rose-950/70 border border-rose-500 text-rose-300 font-semibold">⚠️ Сброс H₂S! Постройте Клаус!</div>` : ''}
+            ${netHtml}
+          </div>
+        `;
+      } else {
+        const statusColor = b.statusType === 'error' ? 'text-rose-400' : b.statusType === 'ok' ? 'text-emerald-400' : 'text-amber-400';
+        const outEntries = Object.entries(b.outRates || {}).map(([k, val]) => {
+          const label = PRODUCTS[k]?.name || (k === 'h2' ? 'Водород H₂' : k === 'fuel' ? 'Топливный газ' : k);
+          return `<div class="flex justify-between text-slate-300"><span>${label}:</span><span class="font-mono text-sky-400">${val.toFixed(2)} т/ч</span></div>`;
+        }).join('');
+
+        inspBody.innerHTML = emergencyHtml + `
+          <div class="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-2">
+            <div class="font-bold ${statusColor}">${b.status}</div>
+            <div class="border-t border-slate-800 pt-1.5 space-y-1">
+              <div class="flex justify-between text-slate-400"><span>Загрузка:</span><span class="text-slate-200 font-mono">${(b.inRate || 0).toFixed(2)} / ${b.maxCapacity} т/ч</span></div>
+              ${outEntries}
+            </div>
+            <button id="btnUpgradeUnit" class="w-full bg-amber-600 hover:bg-amber-500 text-white font-semibold py-1.5 rounded">Модернизация (+10 т/ч) — $${b.upgradeCost.toLocaleString()}</button>
+            ${netHtml}
+          </div>
+        `;
+        document.getElementById('btnUpgradeUnit').addEventListener('click', () => {
+          if (state.money >= b.upgradeCost) {
+            state.money -= b.upgradeCost; b.maxCapacity += 10; b.level += 1; b.upgradeCost = Math.round(b.upgradeCost * 1.7);
+            renderInspectorContent(cell);
+          } else showToast('Недостаточно средств!');
+        });
+      }
+
+      document.getElementById('btnInstallNet')?.addEventListener('click', () => {
+        if (state.money >= NET_COST) {
+          state.money -= NET_COST;
+          b.hasNet = true;
+          showToast('🛡️ Защитная сетка ОКЗ установлена!');
+          renderInspectorContent(cell);
+        } else showToast('Недостаточно средств!');
+      });
+
+      bindEmergencyButtons(cell, repairCost);
+    }
+
+    function bindEmergencyButtons(cell, repairCost) {
+      document.getElementById('btnExtinguishCell')?.addEventListener('click', () => {
+        if (state.money >= FIRE_EXTINGUISH_COST) {
+          state.money -= FIRE_EXTINGUISH_COST;
+          cell.burning = false;
+          cell.fireTimer = 0;
+          showToast('🚒 Пожар ликвидирован!');
+          renderInspectorContent(cell);
+        } else showToast('Недостаточно средств для вызова ПЧ!');
+      });
+
+      document.getElementById('btnRepairCell')?.addEventListener('click', () => {
+        if (!cell.building) return;
+        if (state.money >= repairCost) {
+          state.money -= repairCost;
+          cell.building.hp = cell.building.maxHp;
+          showToast('🔧 Капремонт завершен, установка в строю!');
+          renderInspectorContent(cell);
+        } else showToast('Недостаточно средств на ремонт!');
+      });
+    }
+
+    /* =========================================================================
+       9. UI CONTROLS, COLLAPSIBLE MOBILE DOCK & MAIN SIMULATION LOOP
+       ========================================================================= */
+    // Global Fire Extinguish Button in Top HUD
+    document.getElementById('btnGlobalFire').addEventListener('click', () => {
+      let extinguished = 0;
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          if (state.grid[y][x].burning && state.money >= FIRE_EXTINGUISH_COST) {
+            state.money -= FIRE_EXTINGUISH_COST;
+            state.grid[y][x].burning = false;
+            state.grid[y][x].fireTimer = 0;
+            extinguished++;
+          }
+        }
+      }
+      if (extinguished > 0) showToast(`🚒 Потушено очагов пожара: ${extinguished}`);
+      else showToast('Недостаточно средств ($300 за очаг)!');
+    });
+
+    // Trigger Air Raid Test Wave Button
+    document.getElementById('btnTriggerRaid').addEventListener('click', () => {
+      SoundFX.init();
+      spawnAirRaidWave();
+    });
+
+    // Collapse/Expand Mobile Bottom Dock
+    let dockCollapsed = false;
+    document.getElementById('btnToggleDock').addEventListener('click', () => {
+      dockCollapsed = !dockCollapsed;
+      const row = document.getElementById('dockCardsRow');
+      const chev = document.getElementById('dockChevron');
+      if (dockCollapsed) {
+        row.classList.add('hidden');
+        chev.className = 'fa-solid fa-chevron-up';
+      } else {
+        row.classList.remove('hidden');
+        chev.className = 'fa-solid fa-chevron-down';
+      }
+      resizeCanvas();
+    });
+
+    // Sound Toggle
+    document.getElementById('btnToggleSound').addEventListener('click', () => {
+      SoundFX.enabled = !SoundFX.enabled;
+      document.getElementById('soundIcon').className = SoundFX.enabled ? 'fa-solid fa-volume-high text-[11px]' : 'fa-solid fa-volume-xmark text-rose-400 text-[11px]';
+      if (SoundFX.enabled) SoundFX.init();
+    });
+
+    // Mnemonic & Market Prices Modal
+    const mnemonicModal = document.getElementById('mnemonicModal');
+    document.getElementById('btnOpenMnemonic').addEventListener('click', () => {
+      const m = state.metrics;
+      const priceRows = Object.values(PRODUCTS).filter(p => p.price > 0).map(p => `
+        <div class="flex items-center justify-between bg-slate-950 px-2.5 py-1.5 rounded border border-slate-800">
+          <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-full" style="background-color:${p.color}"></span><span class="text-slate-200">${p.name}</span></div>
+          <div class="flex items-center gap-2">
+            ${p.trunkEligible ? '<span class="text-[10px] bg-indigo-950 text-indigo-300 border border-indigo-700 px-1 rounded">Труба</span>' : ''}
+            <span class="font-mono font-bold text-emerald-400">$${p.price}/т</span>
+          </div>
+        </div>
+      `).join('');
+
+      document.getElementById('mnemonicContent').innerHTML = `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          <div class="bg-slate-950 p-2 rounded border border-slate-800">
+            <div class="text-[10px] text-slate-400">Водород H₂</div>
+            <div class="font-mono font-bold text-cyan-300">${m.h2Produced.toFixed(1)} / ${m.h2Consumed.toFixed(1)} т/ч</div>
+          </div>
+          <div class="bg-slate-950 p-2 rounded border border-slate-800">
+            <div class="text-[10px] text-slate-400">Газ печей</div>
+            <div class="font-mono font-bold text-emerald-400">+$${m.fuelGasSavedPerSec.toFixed(1)}/с</div>
+          </div>
+          <div class="bg-slate-950 p-2 rounded border border-slate-800">
+            <div class="text-[10px] text-slate-400">Штраф H₂S</div>
+            <div class="font-mono font-bold ${m.ecoPenaltyPerSec > 0 ? 'text-rose-400' : 'text-slate-400'}">-$${m.ecoPenaltyPerSec.toFixed(1)}/с</div>
+          </div>
+          <div class="bg-slate-950 p-2 rounded border border-slate-800">
+            <div class="text-[10px] text-slate-400">Транснефть</div>
+            <div class="font-mono font-bold text-indigo-400">+$${m.trunkRevenuePerSec.toFixed(1)}/с</div>
+          </div>
+        </div>
+        <div class="bg-slate-950 p-2.5 rounded border border-slate-800 space-y-1">
+          <div class="font-bold text-amber-400 tech-font">ТЕХНОЛОГИЧЕСКИЕ ЦЕПОЧКИ:</div>
+          <p class="text-slate-300">• <b>Бензин:</b> АТ → Нафта → <b>Риформинг</b> (АИ-95 + H₂) и <b>Изомеризация</b> (АИ-98).</p>
+          <p class="text-slate-300">• <b>Дизель и Сера:</b> АТ → ДТ + H₂ → <b>ГО ДТ</b> (Евро-5 + H₂S) → <b>Клаус</b> (Сера в Бункер).</p>
+          <p class="text-slate-300">• <b>Глубокая:</b> Мазут → <b>ВБ</b> → ВГО + Гудрон. ВГО + H₂ → <b>Гидрокрекинг</b> (Авиакеросин). Гудрон → <b>УЗК</b> (Кокс в Бункер + ДТ + Нафта).</p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">${priceRows}</div>
+      `;
+      mnemonicModal.classList.remove('hidden');
+      mnemonicModal.classList.add('flex');
+    });
+
+    document.getElementById('btnCloseMnemonic').addEventListener('click', () => {
+      mnemonicModal.classList.add('hidden');
+      mnemonicModal.classList.remove('flex');
+    });
+
+    // Category Tabs
+    document.querySelectorAll('.cat-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.cat-tab').forEach(t => {
+          t.classList.remove('bg-amber-600', 'text-white', 'font-bold');
+          t.classList.add('bg-slate-800', 'text-slate-300');
+        });
+        tab.classList.add('bg-amber-600', 'text-white', 'font-bold');
+        tab.classList.remove('bg-slate-800', 'text-slate-300');
+
+        const target = tab.dataset.cat;
+        document.querySelectorAll('.cat-panel').forEach(panel => {
+          if (panel.dataset.catPanel === target) {
+            panel.classList.remove('hidden');
+            panel.classList.add('flex');
+          } else {
+            panel.classList.add('hidden');
+            panel.classList.remove('flex');
+          }
+        });
+
+        // Auto-expand dock if collapsed
+        if (dockCollapsed) {
+          document.getElementById('btnToggleDock').click();
+        }
+      });
+    });
+
+    document.getElementById('btnToggleLabels').addEventListener('click', () => { state.showLabels = !state.showLabels; });
+
+    function showToast(msg) {
+      const el = document.getElementById('toastMsg');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2500);
+    }
+
+    document.querySelectorAll('.tool-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('tool-active'));
+        btn.classList.add('tool-active');
+        state.selectedTool = btn.dataset.tool;
+      });
+    });
+
+    document.querySelectorAll('.speed-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.speed-btn').forEach(b => {
+          b.classList.remove('bg-amber-600', 'text-white', 'font-bold');
+          b.classList.add('text-slate-400');
+        });
+        btn.classList.add('bg-amber-600', 'text-white', 'font-bold');
+        btn.classList.remove('text-slate-400');
+        state.simSpeed = Number(btn.dataset.speed);
+      });
+    });
+
+    document.getElementById('btnZoomIn').addEventListener('click', () => { cam.zoom = Math.min(2.0, cam.zoom * 1.15); });
+    document.getElementById('btnZoomOut').addEventListener('click', () => { cam.zoom = Math.max(0.4, cam.zoom * 0.85); });
+    document.getElementById('btnCenterCam').addEventListener('click', centerCamera);
+    document.getElementById('btnCloseTutorial').addEventListener('click', () => { document.getElementById('tutorialBanner').classList.add('hidden'); });
+
+    const resetModal = document.getElementById('resetModal');
+    document.getElementById('btnResetGame').addEventListener('click', () => { resetModal.classList.remove('hidden'); resetModal.classList.add('flex'); });
+    document.getElementById('btnCancelReset').addEventListener('click', () => { resetModal.classList.add('hidden'); resetModal.classList.remove('flex'); });
+    document.getElementById('btnConfirmReset').addEventListener('click', () => {
+      localStorage.removeItem('npz_step3_save');
+      initDefaultMap();
+      closeInspector();
+      resetModal.classList.add('hidden');
+      resetModal.classList.remove('flex');
+      showToast('Карта завода сброшена!');
+    });
+
+    // Main Economy & Raid Scheduler Loop
+    const TICK_MS = 250;
+    setInterval(() => {
+      if (state.simSpeed === 0) return;
+
+      const dtRealSec = (TICK_MS / 1000) * state.simSpeed;
+      const dtHours = dtRealSec * 0.05;
+      simulateTick(dtHours, dtRealSec);
+
+      // Train Timer
+      state.trainTimer -= dtRealSec;
+      if (state.trainTimer <= 0) {
+        state.trainTimer = state.trainMaxTime;
+        dispatchRailwayTrain();
+      }
+
+      // Air Raid Timer
+      if (!state.raidActive) {
+        state.raidTimer -= dtRealSec;
+        if (state.raidTimer <= 0) {
+          state.raidTimer = 110;
+          spawnAirRaidWave();
+        }
+      }
+
+      // Update Top HUD
+      document.getElementById('hudMoney').textContent = Math.round(state.money).toLocaleString();
+
+      let totalCrudeIn = 0;
+      let activeFires = 0;
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          if (state.grid[y][x].burning) activeFires++;
+          const b = state.grid[y][x].building;
+          if (b && b.type === 'valve' && isCellOperational(state.grid[y][x])) totalCrudeIn += b.currentOut || 0;
+        }
+      }
+
+      document.getElementById('hudCrudeFlow').textContent = totalCrudeIn.toFixed(1);
+      document.getElementById('hudH2').textContent = `${state.metrics.h2Produced.toFixed(1)}/${state.metrics.h2Consumed.toFixed(1)}`;
+
+      // Global Fire Button
+      const fireBtn = document.getElementById('btnGlobalFire');
+      if (activeFires > 0) {
+        fireBtn.classList.remove('hidden');
+        fireBtn.classList.add('flex');
+        document.getElementById('btnGlobalFireText').textContent = `Тушить (${activeFires})`;
+      } else {
+        fireBtn.classList.add('hidden');
+        fireBtn.classList.remove('flex');
+      }
+
+      // Air Raid HUD Indicator & Border
+      const raidBox = document.getElementById('hudRaidBox');
+      const raidIcon = document.getElementById('hudRaidIcon');
+      const raidText = document.getElementById('hudRaidText');
+      const borderEl = document.getElementById('raidOverlayBorder');
+
+      if (state.raidActive) {
+        raidBox.className = 'bg-rose-950 border border-rose-500 px-2 py-1 rounded flex items-center gap-1.5 text-rose-200 text-xs shrink-0 animate-pulse';
+        raidIcon.className = 'fa-solid fa-jet-fighter-up text-rose-400 text-[11px]';
+        raidText.textContent = `БПЛА: ${state.drones.length}`;
+        borderEl.classList.remove('hidden');
+      } else {
+        raidBox.className = 'bg-slate-950 border border-slate-700 px-2 py-1 rounded flex items-center gap-1.5 text-slate-300 text-xs shrink-0';
+        raidIcon.className = 'fa-solid fa-shield-halved text-emerald-400 text-[11px]';
+        raidText.textContent = `Налет: ${Math.ceil(state.raidTimer)}с`;
+        borderEl.classList.add('hidden');
+      }
+
+      const trainPct = Math.min(100, ((state.trainMaxTime - state.trainTimer) / state.trainMaxTime) * 100);
+      document.getElementById('hudTrainBar').style.width = `${trainPct}%`;
+      document.getElementById('hudTrainStatus').textContent = `${Math.ceil(state.trainTimer)}с`;
+
+      if (state.selectedCell && !inspectorPanel.classList.contains('translate-y-full')) {
+        const activeCell = state.grid[state.selectedCell.y][state.selectedCell.x];
+        if (document.activeElement?.id !== 'valveSlider' && document.activeElement?.id !== 'tankFilterSelect') {
+          renderInspectorContent(activeCell);
+        }
+      }
+    }, TICK_MS);
+
+    setInterval(saveGame, 5000);
+    requestAnimationFrame(drawFrame);
+  </script>
+</body>
+</html>
+```
